@@ -31,9 +31,20 @@ import { toast } from '@/lib/hooks/use-toast'
 import { getErrorMessage } from '@/lib/utils/errors'
 import { parseAmount, todayIST, addDays } from '@/lib/utils/validation'
 import { useUser } from '@/lib/hooks/use-user'
+import { fetchAll } from '@/lib/supabase/fetch-all'
+import { RowActions } from '@/components/shared/row-actions'
+import { ConfirmDialog } from '@/components/shared/confirm-dialog'
 
 function toRow(e: any) {
   return { ...e, vehicle_reg: e.vehicles?.registration_number || 'General / Godown' }
+}
+
+const CATEGORY_OPTIONS = ['diesel_fuel', 'toll', 'vehicle_repair', 'maintenance', 'warehouse_rent', 'office']
+
+// Rows written by the Fuel & KM log trigger are owned by that log; editing or
+// deleting them here would get them out of sync.
+function isFuelLogExpense(e: any): boolean {
+  return e.vendor === 'Fuel & KM Log' || String(e.description || '').startsWith('Daily fuel log:')
 }
 
 export default function ExpensesPage() {
@@ -43,19 +54,21 @@ export default function ExpensesPage() {
   const loadExpenses = async () => {
     try {
       const supabase = createClient()
-      const [expRes, vehRes] = await Promise.all([
-        supabase
+      // All rows (not just the API's first 1000) so the KPI totals are right.
+      const [expRows, vehRes] = await Promise.all([
+        fetchAll(() => supabase
           .from('expenses')
           .select('*, vehicles(registration_number)')
-          .order('expense_date', { ascending: false }),
+          .order('expense_date', { ascending: false })),
         supabase.from('vehicles').select('id, registration_number').order('registration_number'),
       ])
 
-      if (expRes.error) throw expRes.error
-      setExpenses((expRes.data || []).map(toRow))
+      // Without the vehicle list, costs would be booked with no truck.
+      if (vehRes.error) throw vehRes.error
+      setExpenses(expRows.map(toRow))
       setVehicleOptions((vehRes.data as any) || [])
     } catch (err) {
-      console.error('Failed to load expenses:', err)
+      console.warn('Failed to load expenses:', err)
       setExpenses([])
       toast({ title: 'Could not load expenses', description: getErrorMessage(err), variant: 'error' })
     } finally {
@@ -72,15 +85,59 @@ export default function ExpensesPage() {
   const [submitting, setSubmitting] = useState(false)
   const { user, can } = useUser()
   const canManage = can('MANAGE_EXPENSES')
-  const emptyForm = {
+  const emptyForm = () => ({
+    expense_date: todayIST(),
     category: 'diesel_fuel',
     amount: '',
     payment_method: 'cash',
     vendor: '',
     vehicle_id: '',
     description: '',
-  }
+  })
   const [formData, setFormData] = useState(emptyForm)
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const [deleteTarget, setDeleteTarget] = useState<any | null>(null)
+  const [deleting, setDeleting] = useState(false)
+
+  const openCreate = () => {
+    setEditingId(null)
+    setFormData(emptyForm())
+    setIsOpen(true)
+  }
+
+  const openEdit = (x: any) => {
+    setEditingId(x.id)
+    setFormData({
+      expense_date: x.expense_date || todayIST(),
+      category: x.category || 'diesel_fuel',
+      amount: x.amount == null ? '' : String(x.amount),
+      payment_method: x.payment_method || 'cash',
+      vendor: x.vendor || '',
+      vehicle_id: x.vehicle_id || '',
+      description: x.description || '',
+    })
+    setIsOpen(true)
+  }
+
+  const handleDelete = async () => {
+    if (!deleteTarget || deleting) return
+    setDeleting(true)
+    try {
+      const { data, error } = await (createClient().from('expenses') as any)
+        .delete()
+        .eq('id', deleteTarget.id)
+        .select('id')
+      if (error) throw error
+      if (!data?.length) throw new Error('You do not have permission to delete this expense.')
+      setExpenses(prev => prev.filter(x => x.id !== deleteTarget.id))
+      toast({ title: 'Expense deleted', variant: 'success' })
+      setDeleteTarget(null)
+    } catch (err) {
+      toast({ title: 'Could not delete expense', description: getErrorMessage(err), variant: 'error' })
+    } finally {
+      setDeleting(false)
+    }
+  }
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -91,6 +148,15 @@ export default function ExpensesPage() {
       toast({ title: 'Invalid amount', description: 'Enter an amount greater than 0.', variant: 'error' })
       return
     }
+    const today = todayIST()
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(formData.expense_date)) {
+      toast({ title: 'Expense date is required', variant: 'error' })
+      return
+    }
+    if (formData.expense_date > today) {
+      toast({ title: 'Invalid expense date', description: 'The expense date cannot be in the future.', variant: 'error' })
+      return
+    }
     if (!user) {
       toast({ title: 'Session expired', description: 'Please sign in again.', variant: 'error' })
       return
@@ -99,34 +165,46 @@ export default function ExpensesPage() {
     setSubmitting(true)
     try {
       const supabase = createClient()
-      const newRecord = {
-        expense_date: todayIST(),
+      const baseRecord = {
+        expense_date: formData.expense_date,
         category: formData.category as any,
         amount: amt,
         payment_method: formData.payment_method as any,
         vendor: formData.vendor.trim() || null,
         vehicle_id: formData.vehicle_id || null,
         description: formData.description.trim() || null,
-        entered_by: user.id,
       }
 
-      const { data, error } = await (supabase.from('expenses') as any)
-        .insert([newRecord])
-        .select('*, vehicles(registration_number)')
+      // Edits keep the original entered_by.
+      const query = editingId
+        ? (supabase.from('expenses') as any)
+            .update(baseRecord)
+            .eq('id', editingId)
+            .select('*, vehicles(registration_number)')
+        : (supabase.from('expenses') as any)
+            .insert([{ ...baseRecord, entered_by: user.id }])
+            .select('*, vehicles(registration_number)')
+      const { data, error } = await query
       if (error) throw error
-      if (!data?.[0]) throw new Error('The expense was not saved. Please try again.')
+      if (!data?.[0]) {
+        throw new Error(editingId
+          ? 'The expense was not updated. You may not have permission.'
+          : 'The expense was not saved. Please try again.')
+      }
 
-      setExpenses(prev => [toRow(data[0]), ...prev])
+      const saved = toRow(data[0])
+      setExpenses(prev => (editingId ? prev.map(x => (x.id === editingId ? saved : x)) : [saved, ...prev]))
       toast({
-        title: 'Expense Logged',
-        description: `₹${amt.toLocaleString('en-IN')} recorded under ${formData.category.replace(/_/g, ' ')}.`,
+        title: editingId ? 'Expense Updated' : 'Expense Logged',
+        description: `₹${amt.toLocaleString('en-IN')} ${editingId ? 'saved' : 'recorded'} under ${formData.category.replace(/_/g, ' ')}.`,
         variant: 'success',
       })
-      setFormData(emptyForm)
+      setFormData(emptyForm())
+      setEditingId(null)
       setIsOpen(false)
     } catch (err) {
       toast({
-        title: 'Error saving expense',
+        title: editingId ? 'Error updating expense' : 'Error saving expense',
         description: getErrorMessage(err, 'Failed to save to database'),
         variant: 'error',
       })
@@ -183,11 +261,26 @@ export default function ExpensesPage() {
         </span>
       ),
     },
+    {
+      id: 'actions',
+      header: '',
+      cell: ({ row }) =>
+        !canManage ? null : isFuelLogExpense(row.original) ? (
+          <span className="block text-right text-[11px] text-gray-400 whitespace-nowrap">From Fuel &amp; KM log</span>
+        ) : (
+          <RowActions
+            label={`${String(row.original.category || '').replace(/_/g, ' ')} expense`}
+            onEdit={() => openEdit(row.original)}
+            onDelete={() => setDeleteTarget(row.original)}
+          />
+        ),
+    },
   ]
 
-  const totalFuel = expenses.filter(e => e.category === 'diesel_fuel').reduce((s, e) => s + e.amount, 0)
-  const totalRepairs = expenses.filter(e => e.category === 'vehicle_repair').reduce((s, e) => s + e.amount, 0)
-  const totalExpenses = expenses.reduce((s, e) => s + e.amount, 0)
+  // Number() guards against NUMERIC values arriving as strings.
+  const totalFuel = expenses.filter(e => e.category === 'diesel_fuel').reduce((s, e) => s + Number(e.amount || 0), 0)
+  const totalRepairs = expenses.filter(e => e.category === 'vehicle_repair').reduce((s, e) => s + Number(e.amount || 0), 0)
+  const totalExpenses = expenses.reduce((s, e) => s + Number(e.amount || 0), 0)
 
   return (
     <div className="space-y-6">
@@ -198,7 +291,7 @@ export default function ExpensesPage() {
           <Button
             size="sm"
             className="bg-navy-900 hover:bg-navy-950 text-white font-semibold text-xs"
-            onClick={() => setIsOpen(true)}
+            onClick={openCreate}
             disabled={!canManage}
             title={canManage ? undefined : 'You do not have permission to add records here'}
           >
@@ -239,15 +332,35 @@ export default function ExpensesPage() {
         searchPlaceholder="Search vendor or category..."
       />
 
-      <Dialog open={isOpen} onOpenChange={setIsOpen}>
+      <Dialog
+        open={isOpen}
+        onOpenChange={(open) => {
+          if (submitting) return
+          setIsOpen(open)
+          if (!open) setEditingId(null)
+        }}
+      >
         <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle className="text-lg font-bold text-navy-950">Record Transport Expense</DialogTitle>
+            <DialogTitle className="text-lg font-bold text-navy-950">
+              {editingId ? 'Edit Transport Expense' : 'Record Transport Expense'}
+            </DialogTitle>
             <DialogDescription className="text-xs text-gray-500">
               Log fuel bill, toll slip, spare parts or facility rent.
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={handleCreate} className="space-y-3 pt-2">
+            <div className="space-y-1">
+              <Label htmlFor="exp-date" className="text-xs font-semibold">Expense date *</Label>
+              <Input
+                id="exp-date"
+                required
+                type="date"
+                max={todayIST()}
+                value={formData.expense_date}
+                onChange={(e) => setFormData({ ...formData, expense_date: e.target.value })}
+              />
+            </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1">
                 <Label className="text-xs font-semibold">Expense Category</Label>
@@ -265,6 +378,10 @@ export default function ExpensesPage() {
                     <SelectItem value="maintenance">Maintenance</SelectItem>
                     <SelectItem value="warehouse_rent">Warehouse Rent</SelectItem>
                     <SelectItem value="office">Office / Overhead</SelectItem>
+                    {/* Keep a stored category that is not in the usual list selectable when editing. */}
+                    {!CATEGORY_OPTIONS.includes(formData.category) && (
+                      <SelectItem value={formData.category} className="capitalize">{formData.category.replace(/_/g, ' ')}</SelectItem>
+                    )}
                   </SelectContent>
                 </Select>
               </div>
@@ -333,16 +450,31 @@ export default function ExpensesPage() {
               />
             </div>
             <DialogFooter className="pt-2">
-              <Button type="button" variant="outline" onClick={() => setIsOpen(false)}>
+              <Button type="button" variant="outline" disabled={submitting} onClick={() => { setIsOpen(false); setEditingId(null) }}>
                 Cancel
               </Button>
               <Button type="submit" disabled={submitting} className="bg-navy-900 hover:bg-navy-950 text-white font-semibold">
-                Save Expense
+                {editingId ? 'Save Changes' : 'Save Expense'}
               </Button>
             </DialogFooter>
           </form>
         </DialogContent>
       </Dialog>
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onOpenChange={(o) => !o && !deleting && setDeleteTarget(null)}
+        title="Delete expense?"
+        description={
+          deleteTarget
+            ? `This ${formatCurrency(deleteTarget.amount)} ${String(deleteTarget.category || '').replace(/_/g, ' ')} expense dated ${formatDate(deleteTarget.expense_date)} will be deleted permanently.`
+            : ''
+        }
+        confirmLabel="Delete"
+        variant="destructive"
+        loading={deleting}
+        onConfirm={handleDelete}
+      />
     </div>
   )
 }

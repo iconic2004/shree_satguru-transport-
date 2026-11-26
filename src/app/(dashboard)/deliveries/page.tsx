@@ -47,11 +47,13 @@ export default function DeliveriesPage() {
         vehicle_reg: d.vehicles?.registration_number || '-',
         cargo: d.goods_receipts ? `${d.goods_receipts.product_name || 'Goods'} (${d.goods_receipts.quantity} ${d.goods_receipts.unit || ''})`.trim() : '-',
         receiver_name: d.receiver_name || '-',
+        delivery_remarks: d.delivery_remarks ?? null,
+        failure_reason: d.failure_reason || null,
         status: d.status,
         pod_submitted: d.status === 'delivered',
       })))
     } catch (err) {
-      console.error('Failed to load deliveries:', err)
+      console.warn('Failed to load deliveries:', err)
       setDeliveries([])
       toast({ title: 'Could not load deliveries', description: getErrorMessage(err), variant: 'error' })
     } finally {
@@ -71,6 +73,9 @@ export default function DeliveriesPage() {
   const [busyId, setBusyId] = useState<string | null>(null)
   const { user, can } = useUser()
   const canUpdate = can('UPDATE_DELIVERY')
+  // Rescheduling also releases the goods back to the godown, which only
+  // dispatch planners may change (drivers can't update goods_receipts).
+  const canReschedule = can('MANAGE_DISPATCH')
 
   const handleMarkDelivered = async () => {
     if (!selectedDel || savingPod) return
@@ -100,9 +105,13 @@ export default function DeliveriesPage() {
           actual_arrival: now,
         })
         .eq('id', selectedDel.id)
+        // Only if nobody changed it meanwhile (e.g. marked failed / rescheduled)
+        .eq('status', previousStatus)
         .select('id')
       if (updateError) throw updateError
-      if (!updated?.length) throw new Error('You do not have permission to update this delivery.')
+      if (!updated?.length) {
+        throw new Error('This delivery was changed by someone else, or you do not have permission. Refresh the page and try again.')
+      }
 
       const { error: podError } = await (supabase.from('proof_of_delivery') as any).insert([{
         delivery_id: selectedDel.id,
@@ -114,9 +123,18 @@ export default function DeliveriesPage() {
       }])
       if (podError) {
         // Roll the status back so a delivery is never "delivered" without its POD.
-        await (supabase.from('deliveries') as any)
-          .update({ status: previousStatus, receiver_name: null, actual_arrival: null })
+        const { error: rollbackError } = await (supabase.from('deliveries') as any)
+          .update({
+            status: previousStatus,
+            receiver_name: selectedDel.receiver_name === '-' ? null : selectedDel.receiver_name,
+            delivery_remarks: selectedDel.delivery_remarks,
+            actual_arrival: null,
+          })
           .eq('id', selectedDel.id)
+        if (rollbackError) {
+          console.warn('Delivery rollback failed:', rollbackError.message)
+          throw new Error(`Proof of delivery was not saved and the delivery could not be reset (${getErrorMessage(rollbackError)}). Ask an administrator to check delivery ${selectedDel.dispatch_no}.`)
+        }
         throw podError
       }
 
@@ -151,16 +169,25 @@ export default function DeliveriesPage() {
       const { data, error } = await (supabase.from('deliveries') as any)
         .update({ status: 'rescheduled' })
         .eq('id', del.id)
+        .eq('status', del.status)
         .select('id')
       if (error) throw error
-      if (!data?.length) throw new Error('You do not have permission to update this delivery.')
+      if (!data?.length) {
+        throw new Error('This delivery was changed by someone else, or you do not have permission. Refresh the page and try again.')
+      }
 
-      // Release the consignment so it can be planned on another vehicle.
+      // Release the consignment so it can be planned on another vehicle. An
+      // RLS-filtered update returns no error, so check a row was changed and
+      // put the delivery back if the goods could not be released.
       if (del.goods_receipt_id) {
-        const { error: goodsError } = await (supabase.from('goods_receipts') as any)
+        const { data: released, error: goodsError } = await (supabase.from('goods_receipts') as any)
           .update({ status: 'available' })
           .eq('id', del.goods_receipt_id)
-        if (goodsError) throw goodsError
+          .select('id')
+        if (goodsError || !released?.length) {
+          await (supabase.from('deliveries') as any).update({ status: del.status }).eq('id', del.id)
+          throw goodsError || new Error('The goods could not be released back to the godown.')
+        }
       }
 
       setDeliveries(prev => prev.map(d => (d.id === del.id ? { ...d, status: 'rescheduled' } : d)))
@@ -258,7 +285,7 @@ export default function DeliveriesPage() {
             variant="outline"
             size="sm"
             className="h-7 text-xs text-rose-700 border-rose-300 hover:bg-rose-50"
-            disabled={!canUpdate || busyId === row.original.id}
+            disabled={!canReschedule || busyId === row.original.id}
             onClick={() => handleReschedule(row.original)}
           >
             <RotateCcw className="w-3.5 h-3.5 mr-1" />
@@ -274,7 +301,7 @@ export default function DeliveriesPage() {
   const scheduledCount = deliveries.length
   const deliveredCount = deliveries.filter(d => d.status === 'delivered').length
   const inTransitCount = deliveries.filter(d => d.status === 'in_transit').length
-  const failedCount = deliveries.filter(d => d.status === 'failed').length
+  const failedCount = deliveries.filter(d => d.status === 'failed' || d.status === 'rescheduled').length
 
   return (
     <div className="space-y-6">

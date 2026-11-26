@@ -1,7 +1,7 @@
 import { test, expect } from './fixtures'
 
 test.describe('route protection (unauthenticated)', () => {
-  for (const path of ['/', '/dashboard', '/billing', '/admin/users', '/staff/payroll']) {
+  for (const path of ['/', '/dashboard', '/payments', '/admin/users', '/staff/payroll', '/goods', '/customers', '/fuel-tracking']) {
     test(`${path} redirects to login`, async ({ page }) => {
       await page.goto(path)
       await expect(page).toHaveURL(/\/login/)
@@ -10,8 +10,8 @@ test.describe('route protection (unauthenticated)', () => {
   }
 
   test('redirectTo preserves the requested page', async ({ page }) => {
-    await page.goto('/billing')
-    expect(new URL(page.url()).searchParams.get('redirectTo')).toBe('/billing')
+    await page.goto('/payments')
+    expect(new URL(page.url()).searchParams.get('redirectTo')).toBe('/payments')
   })
 
   test('anonymous API access is rejected (regression: /api/goods was open)', async ({ request }) => {
@@ -28,6 +28,11 @@ test.describe('route protection (unauthenticated)', () => {
     expect(res.headers()['x-frame-options']).toBe('DENY')
     expect(res.headers()['x-content-type-options']).toBe('nosniff')
     expect(res.headers()['x-powered-by']).toBeUndefined()
+    const csp = res.headers()['content-security-policy'] || ''
+    expect(csp).toContain("frame-ancestors 'none'")
+    expect(csp).toContain("object-src 'none'")
+    expect(csp).not.toContain('unsafe-eval') // production build
+    expect(res.headers()['strict-transport-security']).toContain('max-age=')
   })
 })
 

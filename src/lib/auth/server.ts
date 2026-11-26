@@ -8,7 +8,7 @@ export interface AuthContext {
   user: User
   profile: { id: string; role: UserRole; is_active: boolean; full_name: string | null }
   /** User-scoped client: every query is subject to RLS as this user. */
-  supabase: ReturnType<typeof createClient>
+  supabase: Awaited<ReturnType<typeof createClient>>
 }
 
 type AuthResult = { ok: true; ctx: AuthContext } | { ok: false; response: NextResponse }
@@ -24,7 +24,7 @@ function fail(status: number, error: string): AuthResult {
 export async function requireAuth(permission?: Permission): Promise<AuthResult> {
   if (!isSupabaseConfigured()) return fail(503, 'Service not configured')
 
-  const supabase = createClient()
+  const supabase = await createClient()
   const {
     data: { user },
     error,

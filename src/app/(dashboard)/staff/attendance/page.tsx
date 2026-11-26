@@ -55,6 +55,9 @@ export default function AttendancePage() {
         ])
         if (driversRes.error) throw driversRes.error
         if (staffRes.error) throw staffRes.error
+        // Without these, already-recorded absences would show as "present".
+        if (drvAttRes.error) throw drvAttRes.error
+        if (stfAttRes.error) throw stfAttRes.error
 
         const drvAtt = new Map(((drvAttRes.data as any[]) || []).map(a => [a.driver_id, a]))
         const stfAtt = new Map(((stfAttRes.data as any[]) || []).map(a => [a.staff_member_id, a]))
@@ -78,10 +81,10 @@ export default function AttendancePage() {
 
         if (cancelled) return
         setRecords(rows)
-        // Nothing saved for this date yet -> the default "present" marks still need saving.
-        setIsSaved(rows.length === 0 || rows.every(r => r.recorded))
+        // Unsaved default marks exist only for rows this user may save.
+        setIsSaved(rows.every(r => r.recorded || !(canMark && (r.kind === 'staff' || canMarkDrivers))))
       } catch (err) {
-        console.error('Failed to load staff for attendance:', err)
+        console.warn('Failed to load staff for attendance:', err)
         if (!cancelled) {
           setRecords([])
           toast({ title: 'Could not load attendance', description: getErrorMessage(err), variant: 'error' })
@@ -92,7 +95,7 @@ export default function AttendancePage() {
     }
     loadStaff()
     return () => { cancelled = true }
-  }, [selectedDate])
+  }, [selectedDate, canMark, canMarkDrivers])
 
   const isEditable = (row: StaffAttendanceRow) => canMark && (row.kind === 'staff' || canMarkDrivers)
 
@@ -158,11 +161,14 @@ export default function AttendancePage() {
     }
   }
 
+  // Rows nobody can save here (e.g. drivers for a labour supervisor) only
+  // count once they are actually recorded — not as a default "present".
+  const counted = records.filter(r => r.recorded || isEditable(r))
   const counts = {
-    present: records.filter(r => r.status === 'present').length,
-    absent: records.filter(r => r.status === 'absent').length,
-    halfDay: records.filter(r => r.status === 'half_day').length,
-    leave: records.filter(r => r.status === 'leave').length,
+    present: counted.filter(r => r.status === 'present').length,
+    absent: counted.filter(r => r.status === 'absent').length,
+    halfDay: counted.filter(r => r.status === 'half_day').length,
+    leave: counted.filter(r => r.status === 'leave').length,
   }
 
   return (

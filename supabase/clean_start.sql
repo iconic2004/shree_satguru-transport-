@@ -12,10 +12,24 @@
 -- !!! DESTRUCTIVE: this TRUNCATEs every business table (goods, invoices,
 -- !!! payments, attendance, payroll ...). Take a database backup first and
 -- !!! never run it on a database that holds real business data.
+-- !!! To remove only the demo rows and keep real data, use
+-- !!! supabase/remove_demo_data.sql instead.
 -- ==============================================================================
 
+-- 0. Stop with a clear message if the database update has not been applied
+DO $$
+BEGIN
+  IF to_regclass('public.vehicle_km_logs') IS NULL OR to_regprocedure('public.generate_payroll(uuid)') IS NULL THEN
+    RAISE EXCEPTION 'Run supabase/APPLY_PENDING_UPDATES.sql first, then run this file again.';
+  END IF;
+END;
+$$;
+
+-- All or nothing
+BEGIN;
+
 -- 1. Truncate all transactional & operational tables with CASCADE
-TRUNCATE TABLE 
+TRUNCATE TABLE
   public.trip_staff_allowances,
   public.trip_staff_assignments,
   public.trip_records,
@@ -35,6 +49,7 @@ TRUNCATE TABLE
   public.warehouses,
   public.vehicle_maintenance,
   public.vehicle_documents,
+  public.vehicle_km_logs,
   public.fuel_logs,
   public.vehicles,
   public.driver_documents,
@@ -90,3 +105,17 @@ VALUES (
   jsonb_build_object('status', 'cleaned', 'mode', 'production_ready', 'timestamp', NOW())
 );
 
+COMMIT;
+
+-- Result: every count must be 0 except warehouses = 1 (the default godown)
+SELECT
+  (SELECT count(*) FROM public.goods_receipts)  AS goods,
+  (SELECT count(*) FROM public.customers)       AS customers,
+  (SELECT count(*) FROM public.drivers)         AS drivers,
+  (SELECT count(*) FROM public.vehicles)        AS vehicles,
+  (SELECT count(*) FROM public.staff_members)   AS staff,
+  (SELECT count(*) FROM public.dispatches)      AS dispatches,
+  (SELECT count(*) FROM public.invoices)        AS invoices,
+  (SELECT count(*) FROM public.expenses)        AS expenses,
+  (SELECT count(*) FROM public.warehouses)      AS warehouses,
+  (SELECT count(*) FROM public.profiles)        AS user_logins_kept;

@@ -50,6 +50,35 @@ export function checkSupabaseEnv(env = process.env) {
 
 checkSupabaseEnv()
 
+/**
+ * Content-Security-Policy. Next.js inlines its bootstrap scripts, so
+ * 'unsafe-inline' is required for scripts without per-request nonces; dev mode
+ * additionally needs 'unsafe-eval'. Network access is limited to this site and
+ * the configured Supabase project.
+ */
+function contentSecurityPolicy() {
+  let supabaseOrigin = 'https://*.supabase.co'
+  try {
+    if (process.env.NEXT_PUBLIC_SUPABASE_URL) supabaseOrigin = new URL(process.env.NEXT_PUBLIC_SUPABASE_URL).origin
+  } catch {
+    // keep the wildcard
+  }
+  const wsOrigin = supabaseOrigin.replace(/^http/, 'ws')
+  const dev = process.env.NODE_ENV !== 'production'
+  return [
+    "default-src 'self'",
+    `script-src 'self' 'unsafe-inline'${dev ? " 'unsafe-eval'" : ''}`,
+    "style-src 'self' 'unsafe-inline'",
+    `img-src 'self' data: blob: ${supabaseOrigin}`,
+    "font-src 'self' data:",
+    `connect-src 'self' ${supabaseOrigin} ${wsOrigin}${dev ? ' ws://localhost:* http://localhost:*' : ''}`,
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+    "frame-ancestors 'none'",
+  ].join('; ')
+}
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   // Optional separate output folder (e.g. for a verification build while `next dev`
@@ -62,14 +91,9 @@ const nextConfig = {
     return config;
   },
   images: {
-    // Only optimise images served from Supabase Storage (was: any HTTPS host,
-    // which turned /_next/image into an open image proxy).
-    remotePatterns: [
-      {
-        protocol: 'https',
-        hostname: '*.supabase.co',
-      },
-    ],
+    // The app does not use next/image: switch the /_next/image optimizer off
+    // entirely (it is the attack surface of several Next.js advisories).
+    unoptimized: true,
   },
   async headers() {
     return [
@@ -79,7 +103,13 @@ const nextConfig = {
           { key: 'X-Frame-Options', value: 'DENY' },
           { key: 'X-Content-Type-Options', value: 'nosniff' },
           { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
+          // Odometer photos use <input capture>, which opens the native camera
+          // app and is not affected by this policy.
           { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=()' },
+          { key: 'Content-Security-Policy', value: contentSecurityPolicy() },
+          ...(process.env.NODE_ENV === 'production'
+            ? [{ key: 'Strict-Transport-Security', value: 'max-age=63072000; includeSubDomains' }]
+            : []),
         ],
       },
     ];

@@ -8,7 +8,6 @@ import { ROLE_LABELS } from '@/lib/constants/roles'
 import { formatDate } from '@/lib/utils/formatting'
 import {
   Bell,
-  Search,
   LogOut,
   User,
   Moon,
@@ -19,7 +18,7 @@ import {
   Menu,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
+import { GlobalSearch } from './global-search'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -40,7 +39,12 @@ export function Header({ onMenuClick }: { onMenuClick?: () => void }) {
   const handleLogout = async () => {
     try {
       const supabase = createClient()
-      await supabase.auth.signOut()
+      const { error } = await supabase.auth.signOut()
+      // A failed server sign-out (network / 5xx) keeps the session; always
+      // clear it in this browser so the user is really logged out here.
+      if (error) await supabase.auth.signOut({ scope: 'local' })
+    } catch {
+      // fall through to the redirect
     } finally {
       // Always leave the protected area, even if the network call failed.
       window.location.href = '/login'
@@ -78,13 +82,7 @@ export function Header({ onMenuClick }: { onMenuClick?: () => void }) {
 
       {/* Search Input */}
       <div className="hidden sm:flex items-center flex-1 max-w-md">
-        <div className="relative w-full">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-          <Input
-            placeholder="Search goods, invoice no, vehicle, driver..."
-            className="pl-9 h-9 bg-gray-50 border-gray-200 text-xs dark:bg-gray-900 dark:border-gray-800 focus:bg-white"
-          />
-        </div>
+        <GlobalSearch />
       </div>
 
       {/* Right Controls */}

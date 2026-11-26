@@ -81,16 +81,28 @@ export async function updateSession(request: NextRequest) {
       return redirectWithCookies(supabaseResponse, loginUrl(request))
     }
 
-    const { data: profile } = await supabase
+    const { data: profile, error: profileError } = await supabase
       .from('profiles')
       .select('role, is_active')
       .eq('id', user.id)
       .maybeSingle()
 
+    // A failed lookup is NOT proof the account is inactive: don't sign the
+    // user out (that would also end their other sessions) — just fail closed.
+    if (profileError) {
+      console.error('Middleware profile lookup failed:', profileError.code, profileError.message)
+      if (isPublic) return supabaseResponse
+      return redirectWithCookies(supabaseResponse, loginUrl(request, 'unavailable'))
+    }
+
     const typedProfile = profile as { role: UserRole; is_active: boolean } | null
 
     if (!typedProfile || !typedProfile.is_active) {
-      await supabase.auth.signOut()
+      // End only this browser's session; cleared cookies land on supabaseResponse.
+      await supabase.auth.signOut({ scope: 'local' })
+      // Already on a public page (e.g. /login): render it instead of
+      // redirecting, so a sign-out that fails to clear cookies can't loop.
+      if (isPublic) return supabaseResponse
       return redirectWithCookies(supabaseResponse, loginUrl(request, 'inactive'))
     }
 

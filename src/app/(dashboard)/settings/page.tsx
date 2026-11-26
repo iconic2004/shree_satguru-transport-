@@ -28,11 +28,12 @@ import { Building2, Lock, ShieldCheck, Database, Globe, Bell, Loader2 } from 'lu
 export default function SettingsPage() {
   const [loadingPass, setLoadingPass] = useState(false)
   const [companyDetails, setCompanyDetails] = useState({
+    // Real details are loaded from application_settings; nothing made-up here.
     name: 'Shree Satguru Transport',
-    headOffice: 'Bhiwandi Mankoli Naka Logistics Hub, Thane, Maharashtra',
-    gstin: '27AABCS9988A1Z0',
-    contactEmail: 'operations@satgurutransport.com',
-    contactPhone: '+91 98200 99887',
+    headOffice: '',
+    gstin: '',
+    contactEmail: '',
+    contactPhone: '',
     timezone: 'Asia/Kolkata (IST)',
     currency: 'INR (₹)',
   })
@@ -56,7 +57,7 @@ export default function SettingsPage() {
       .maybeSingle()
       .then(({ data, error }: { data: { value: string } | null; error: unknown }) => {
         if (error) {
-          console.error('Failed to load company settings:', error)
+          console.warn('Failed to load company settings:', error)
           return
         }
         if (data?.value) {
@@ -64,7 +65,7 @@ export default function SettingsPage() {
             const saved = JSON.parse(data.value)
             setCompanyDetails(prev => ({ ...prev, ...pickEditable(saved) }))
           } catch {
-            console.error('Stored company settings are not valid JSON')
+            console.warn('Stored company settings are not valid JSON')
           }
         }
       })

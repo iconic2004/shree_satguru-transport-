@@ -23,7 +23,7 @@ This guide provides instructions to connect the TMS to a live Supabase backend a
 
 ### Step 2.2: Run Database Migrations
 1. In the Supabase project dashboard, navigate to the **SQL Editor** tab (left sidebar).
-2. Open each file in `supabase/migrations/` in sequential order (00001 through 00010) and execute the SQL query:
+2. Open each file in `supabase/migrations/` in sequential order (00001 through 00014) and execute the SQL query:
    - `00001_initial_schema.sql`
    - `00002_companies_customers.sql`
    - `00003_goods_warehouse.sql`
@@ -34,18 +34,22 @@ This guide provides instructions to connect the TMS to a live Supabase backend a
    - `00008_loading_unloading.sql`
    - `00009_finance.sql`
    - `00010_rls_policies.sql`
+   - `00011_security_hardening.sql`
+   - `00012_goods_entry_types_fuel_km.sql`
+   - `00013_production_hardening.sql`
+   - `00014_operations_payroll.sql`
 3. Click **Run** for each file. Ensure all tables, enums, triggers, and RLS policies are created without errors.
 
-### Step 2.3: Seed Demo Operational Data
-1. In the **SQL Editor**, open `supabase/seed.sql`.
-2. Click **Run** to load initial warehouses (Bhiwandi, Vashi), vehicles, drivers, staff members, sample consignments, and rate cards.
+### Step 2.3: Demo data — development / testing ONLY
+- **Production: do NOT run `supabase/seed.sql`.** It loads fictitious companies, trucks, drivers, goods and invoices.
+- For a local or staging project you may run it to explore the app.
+- If demo data was ever loaded into the database you are going live with, run `supabase/remove_demo_data.sql` once
+  (after a backup). It removes only the demo rows, keeps anything your real records depend on, and reports what it kept.
+- Do not use `supabase/clean_start.sql` on a live database: it wipes **all** business data, real or demo.
+- To start completely empty before go-live (removes demo data AND anything entered while testing, keeps only user logins), run `supabase/delete_all_data.sql` once after a backup, then empty the `odometer-photos` bucket in Storage.
 
-### Step 2.4: Create Storage Buckets
-In the Supabase **Storage** section, create four public/authenticated buckets:
-- `invoices` — Customer invoices and bills
-- `challans` — Inward delivery challans & LR notes
-- `pod-photos` — Driver Proof-of-Delivery photos and signatures
-- `driver-documents` — Driver licences, insurance, and vehicle fitness certificates
+### Step 2.4: Storage
+No manual buckets are needed. Migration 00012 creates the private `odometer-photos` bucket used by the Fuel & KM log.
 
 ---
 

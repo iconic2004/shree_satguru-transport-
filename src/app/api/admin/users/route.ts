@@ -23,7 +23,7 @@ const createSchema = z.object({
 
 const updateSchema = z
   .object({
-    id: z.string().uuid(),
+    id: z.guid(),
     role: z.enum(ROLE_VALUES).optional(),
     is_active: z.boolean().optional(),
   })
@@ -141,10 +141,23 @@ export async function PATCH(req: Request) {
   if (error) return NextResponse.json({ success: false, error: getErrorMessage(error) }, { status: 400 })
   if (!data) return NextResponse.json({ success: false, error: 'User not found' }, { status: 404 })
 
-  // Revoke active sessions immediately when deactivating.
-  if (is_active === false && hasServiceRoleKey()) {
-    await createAdminClient().auth.admin.signOut(id).catch(() => undefined)
+  // Block / unblock the login itself. (auth.admin.signOut() takes the user's
+  // JWT, not their id, so it cannot be used here.) A ban stops new sign-ins
+  // and token refreshes; middleware + RLS already block the inactive profile.
+  let warning: string | undefined
+  if (is_active !== undefined) {
+    if (!hasServiceRoleKey()) {
+      warning = 'Profile updated, but SUPABASE_SECRET_KEY is not set, so the login itself could not be blocked/unblocked.'
+    } else {
+      const { error: banError } = await createAdminClient().auth.admin.updateUserById(id, {
+        ban_duration: is_active ? 'none' : '876000h',
+      })
+      if (banError) {
+        console.error('PATCH /api/admin/users ban update failed:', banError.message)
+        warning = `Profile updated, but the login could not be ${is_active ? 'unblocked' : 'blocked'}: ${banError.message}`
+      }
+    }
   }
 
-  return NextResponse.json({ success: true, data })
+  return NextResponse.json({ success: true, data, ...(warning ? { warning } : {}) })
 }

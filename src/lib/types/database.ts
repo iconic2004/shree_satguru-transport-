@@ -111,6 +111,8 @@ export interface Database {
           credit_limit: number | null
           is_active: boolean
           notes: string | null
+          customer_type: 'sales' | 'ara'
+          model_number: string | null
           created_at: string
           updated_at: string
         }
@@ -129,6 +131,8 @@ export interface Database {
           credit_limit?: number | null
           is_active?: boolean
           notes?: string | null
+          customer_type?: 'sales' | 'ara'
+          model_number?: string | null
         }
         Update: {
           company_id?: string | null
@@ -144,11 +148,16 @@ export interface Database {
           credit_limit?: number | null
           is_active?: boolean
           notes?: string | null
+          customer_type?: 'sales' | 'ara'
+          model_number?: string | null
         }
       }
       goods_receipts: {
         Row: {
           id: string
+          entry_type: 'sales' | 'ara'
+          party_name: string | null
+          model_number: string | null
           invoice_number: string | null
           challan_number: string | null
           invoice_date: string | null
@@ -187,6 +196,9 @@ export interface Database {
         }
         Insert: {
           id?: string
+          entry_type?: 'sales' | 'ara'
+          party_name?: string | null
+          model_number?: string | null
           invoice_number?: string | null
           challan_number?: string | null
           invoice_date?: string | null
@@ -222,6 +234,9 @@ export interface Database {
           notes?: string | null
         }
         Update: Partial<{
+          entry_type: 'sales' | 'ara'
+          party_name: string | null
+          model_number: string | null
           invoice_number: string | null
           challan_number: string | null
           invoice_date: string | null
@@ -374,6 +389,53 @@ export interface Database {
           assigned_driver_id: string | null
           status: 'available' | 'assigned' | 'on_trip' | 'under_maintenance' | 'inactive'
           notes: string | null
+        }>
+      }
+      vehicle_km_logs: {
+        Row: {
+          id: string
+          vehicle_id: string
+          driver_id: string | null
+          log_date: string
+          opening_km: number
+          closing_km: number | null
+          distance_km: number | null
+          diesel_litres: number
+          fuel_amount: number
+          opening_photo_path: string | null
+          closing_photo_path: string | null
+          fuel_log_id: string | null
+          expense_id: string | null
+          remarks: string | null
+          created_by: string | null
+          created_at: string
+          updated_at: string
+        }
+        Insert: {
+          id?: string
+          vehicle_id: string
+          driver_id?: string | null
+          log_date: string
+          opening_km: number
+          closing_km?: number | null
+          diesel_litres?: number
+          fuel_amount?: number
+          opening_photo_path?: string | null
+          closing_photo_path?: string | null
+          remarks?: string | null
+          created_by?: string | null
+        }
+        Update: Partial<{
+          vehicle_id: string
+          driver_id: string | null
+          log_date: string
+          opening_km: number
+          closing_km: number | null
+          diesel_litres: number
+          fuel_amount: number
+          opening_photo_path: string | null
+          closing_photo_path: string | null
+          remarks: string | null
         }>
       }
       dispatches: {

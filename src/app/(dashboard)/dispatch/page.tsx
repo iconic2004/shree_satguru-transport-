@@ -77,12 +77,11 @@ export default function DispatchPage() {
           .in('status', ['available', 'assigned'])
           .order('registration_number'),
         supabase.from('drivers').select('id, full_name').eq('employment_status', 'active').order('full_name'),
-        supabase
-          .from('goods_receipts')
-          .select('id, invoice_number, product_name, weight_kg, delivery_city')
+        (supabase.from('goods_receipts') as any)
+          .select('id, entry_type, party_name, invoice_number, model_number, product_name, weight_kg, delivery_city')
           .eq('status', 'available')
           .order('created_at', { ascending: true })
-          .limit(12),
+          .limit(200),
       ])
 
       if (dspRes.error) throw dspRes.error
@@ -91,13 +90,14 @@ export default function DispatchPage() {
       setDriverOptions((drvRes.data as any) || [])
       setUnassignedGoods(((goodsRes.data as any[]) || []).map(g => ({
         id: g.id,
-        invoice: g.invoice_number,
-        product: g.product_name,
+        invoice: g.invoice_number || (g.entry_type === 'ara' ? 'ARA' : '-'),
+        party: g.party_name || '-',
+        product: g.model_number || g.product_name || '-',
         weight: Number(g.weight_kg) || 0,
         dest: g.delivery_city || '-',
       })))
     } catch (err) {
-      console.error('Failed to load dispatches:', err)
+      console.warn('Failed to load dispatches:', err)
       setDispatches([])
       toast({ title: 'Could not load dispatches', description: getErrorMessage(err), variant: 'error' })
     } finally {
@@ -125,8 +125,46 @@ export default function DispatchPage() {
     planned_distance_km: '',
     planned_cost: '',
     stops: '',
+    goods_ids: [] as string[],
   }
   const [formData, setFormData] = useState(emptyForm)
+  const [busyTripId, setBusyTripId] = useState<string | null>(null)
+
+  const toggleGoods = (id: string) =>
+    setFormData(f => ({
+      ...f,
+      goods_ids: f.goods_ids.includes(id) ? f.goods_ids.filter(g => g !== id) : [...f.goods_ids, id],
+    }))
+
+  // Start / complete / cancel run as one database transaction each.
+  const runTripAction = async (row: any, action: 'start' | 'complete' | 'cancel') => {
+    if (action === 'cancel' && !window.confirm(`Cancel trip ${row.dispatch_number}? Its goods go back to the godown.`)) return
+    setBusyTripId(row.id)
+    try {
+      const supabase = createClient()
+      const fn = action === 'start' ? 'start_dispatch' : action === 'complete' ? 'complete_dispatch' : 'cancel_dispatch'
+      const { data, error } = await (supabase as any).rpc(fn, { p_dispatch_id: row.id })
+      if (error) throw error
+      const failed = action === 'complete' ? Number(data) || 0 : 0
+      toast({
+        title: action === 'start' ? 'Trip started' : action === 'complete' ? 'Trip completed' : 'Trip cancelled',
+        description:
+          action === 'start'
+            ? `${row.dispatch_number} is in transit. Record deliveries from Deliveries & POD.`
+            : action === 'complete'
+            ? failed
+              ? `${failed} undelivered consignment(s) marked failed — reschedule them from Deliveries & POD.`
+              : `${row.dispatch_number} closed and the truck is available again.`
+            : `${row.dispatch_number} cancelled; its goods are back in the godown.`,
+        variant: failed ? 'warning' : 'success',
+      })
+      await loadDispatches()
+    } catch (err) {
+      toast({ title: 'Could not update trip', description: getErrorMessage(err), variant: 'error' })
+    } finally {
+      setBusyTripId(null)
+    }
+  }
   const selectedVehicle = vehicleOptions.find(v => v.id === formData.vehicle_id)
   const previewWeight = parseAmount(formData.cargo_weight_kg)
   const previewUtil = selectedVehicle && !Number.isNaN(previewWeight)
@@ -172,41 +210,33 @@ export default function DispatchPage() {
     setSubmitting(true)
     try {
       const supabase = createClient()
-      const newRecord = {
-        dispatch_number: formData.dispatch_number.trim(),
-        dispatch_date: todayIST(),
-        cargo_weight_kg: weight,
-        capacity_utilization_pct: util,
-        planned_distance_km: distance,
-        planned_cost: cost,
-        status: 'planned',
-        vehicle_id: selectedVehicle.id,
-        driver_id: driver.id,
-        created_by: user?.id ?? null,
-      }
-
-      const { data, error } = await (supabase.from('dispatches') as any).insert([newRecord]).select('id')
+      const dispatchNumber = formData.dispatch_number.trim()
+      const selectedGoods = formData.goods_ids.filter(id => unassignedGoods.some(g => g.id === id))
+      // One transaction: trip + stops + goods items + one delivery per
+      // consignment; the goods are reserved, and a truck / driver that
+      // already has an open trip is refused.
+      const { data: dispatchId, error } = await (supabase as any).rpc('plan_dispatch', {
+        p_dispatch_number: dispatchNumber,
+        p_vehicle_id: selectedVehicle.id,
+        p_driver_id: driver.id,
+        p_cargo_weight_kg: weight,
+        p_capacity_pct: util,
+        p_planned_distance_km: distance,
+        p_planned_cost: cost,
+        p_stops: stops,
+        // Only consignments still listed as available in the godown
+        p_goods: selectedGoods,
+      })
       if (error) {
-        if (error.code === '23505') throw new Error(`Dispatch number ${newRecord.dispatch_number} already exists.`)
+        if (error.code === '23505') throw new Error(`Dispatch number ${dispatchNumber} already exists.`)
         throw error
       }
-      const dispatchId = data?.[0]?.id
       if (!dispatchId) throw new Error('The dispatch was not saved. Please try again.')
-
-      if (stops.length > 0) {
-        const { error: stopsError } = await (supabase.from('dispatch_stops') as any).insert(
-          stops.map((city, i) => ({ dispatch_id: dispatchId, stop_sequence: i + 1, city }))
-        )
-        if (stopsError) {
-          // Compensate so we never leave a half-created trip behind.
-          await (supabase.from('dispatches') as any).delete().eq('id', dispatchId)
-          throw stopsError
-        }
-      }
 
       toast({
         title: 'Dispatch Plan Created',
-        description: `${newRecord.dispatch_number} assigned to ${driver.full_name} on ${selectedVehicle.registration_number}.`,
+        description: `${dispatchNumber} assigned to ${driver.full_name} on ${selectedVehicle.registration_number}` +
+          (selectedGoods.length ? ` with ${selectedGoods.length} consignment(s).` : '.'),
         variant: 'success',
       })
       setFormData(emptyForm)
@@ -297,18 +327,39 @@ export default function DispatchPage() {
     },
     {
       id: 'actions',
-      header: 'Trip Sheet',
-      cell: ({ row }) => (
-        <Button
-          variant="outline"
-          size="sm"
-          className="h-7 text-xs flex items-center gap-1"
-          onClick={() => window.print()}
-        >
-          <Printer className="w-3.5 h-3.5" />
-          Print Sheet
-        </Button>
-      ),
+      header: 'Actions',
+      cell: ({ row }) => {
+        const s = row.original.status
+        const busy = busyTripId === row.original.id
+        return (
+          <div className="flex flex-wrap items-center gap-1">
+            {canManage && (s === 'planned' || s === 'loading') && (
+              <>
+                <Button size="sm" className="h-7 text-xs" disabled={busy} onClick={() => runTripAction(row.original, 'start')}>
+                  Start Trip
+                </Button>
+                <Button variant="outline" size="sm" className="h-7 text-xs text-rose-700" disabled={busy} onClick={() => runTripAction(row.original, 'cancel')}>
+                  Cancel
+                </Button>
+              </>
+            )}
+            {canManage && s === 'in_transit' && (
+              <Button size="sm" className="h-7 text-xs" disabled={busy} onClick={() => runTripAction(row.original, 'complete')}>
+                Complete Trip
+              </Button>
+            )}
+            <Button
+              variant="outline"
+              size="sm"
+              className="h-7 text-xs flex items-center gap-1"
+              onClick={() => window.print()}
+              aria-label="Print trip sheet"
+            >
+              <Printer className="w-3.5 h-3.5" />
+            </Button>
+          </div>
+        )
+      },
     },
   ]
 
@@ -346,7 +397,7 @@ export default function DispatchPage() {
           <CardContent className="px-4 pb-3 pt-0 flex gap-4 overflow-x-auto">
             {unassignedGoods.map((item, i) => (
               <div key={i} className="bg-white border border-orange-200 rounded-lg p-2.5 text-xs flex-shrink-0 w-72">
-                <span className="font-bold text-navy-950 block">{item.invoice}</span>
+                <span className="font-bold text-navy-950 block truncate">{item.party} • {item.invoice}</span>
                 <span className="text-gray-700 font-medium block truncate">{item.product}</span>
                 <div className="flex justify-between text-[11px] text-gray-500 mt-1">
                   <span>{formatNumber(item.weight)} kg</span>
@@ -366,8 +417,15 @@ export default function DispatchPage() {
         searchPlaceholder="Search dispatch ID or truck reg..."
       />
 
-      <Dialog open={isOpen} onOpenChange={setIsOpen}>
-        <DialogContent className="max-w-md">
+      <Dialog
+        open={isOpen}
+        onOpenChange={(open) => {
+          setIsOpen(open)
+          // Don't carry a hidden goods selection into the next plan.
+          if (!open) setFormData(f => ({ ...f, goods_ids: [] }))
+        }}
+      >
+        <DialogContent className="max-w-lg max-h-[90vh] overflow-y-auto">
           <DialogHeader>
             <DialogTitle className="text-lg font-bold text-navy-950">Plan New Vehicle Dispatch</DialogTitle>
             <DialogDescription className="text-xs text-gray-500">
@@ -444,6 +502,31 @@ export default function DispatchPage() {
                 Capacity utilisation: {previewUtil}%{previewUtil > 100 ? ' — overloaded, reduce cargo or pick a larger vehicle' : ''}
               </p>
             )}
+            <div className="space-y-1">
+              <Label className="text-xs font-semibold">Consignments on this trip</Label>
+              {unassignedGoods.length === 0 ? (
+                <p className="text-[11px] text-gray-500">No goods are available in the godown right now.</p>
+              ) : (
+                <div className="max-h-40 overflow-y-auto rounded border border-gray-200 divide-y divide-gray-100">
+                  {unassignedGoods.map(g => (
+                    <label key={g.id} className="flex items-center gap-2 px-2 py-1.5 text-xs cursor-pointer hover:bg-slate-50">
+                      <input
+                        type="checkbox"
+                        className="h-3.5 w-3.5"
+                        checked={formData.goods_ids.includes(g.id)}
+                        onChange={() => toggleGoods(g.id)}
+                      />
+                      <span className="font-semibold text-navy-950 truncate">{g.party}</span>
+                      <span className="text-gray-500 truncate">{g.product} • {g.invoice}</span>
+                      <span className="ml-auto text-navy-900 font-medium flex-shrink-0">{g.dest}</span>
+                    </label>
+                  ))}
+                </div>
+              )}
+              <p className="text-[11px] text-gray-500">
+                Each selected consignment gets a delivery record (for POD) and its city is added as a stop if missing.
+              </p>
+            </div>
             <div className="space-y-1">
               <Label className="text-xs font-semibold">Route Stops (Separate by &apos;-&gt;&apos;)</Label>
               <Input

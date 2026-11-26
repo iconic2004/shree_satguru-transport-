@@ -24,12 +24,40 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { ColumnDef } from '@tanstack/react-table'
-import { Truck, Plus, Gauge, AlertTriangle, ShieldCheck, Fuel } from 'lucide-react'
+import { Plus, Gauge, Fuel } from 'lucide-react'
 import { formatNumber, formatDate } from '@/lib/utils/formatting'
 import { toast } from '@/lib/hooks/use-toast'
 import { getErrorMessage } from '@/lib/utils/errors'
-import { parseAmount, todayIST, addDays } from '@/lib/utils/validation'
+import { parseAmount } from '@/lib/utils/validation'
 import { useUser } from '@/lib/hooks/use-user'
+import { RowActions, isInUseError } from '@/components/shared/row-actions'
+import { ConfirmDialog } from '@/components/shared/confirm-dialog'
+
+const VEHICLE_SELECT = '*, drivers!vehicles_assigned_driver_id_fkey(full_name)'
+
+// Statuses the user may pick; 'assigned' / 'on_trip' are driven by trips.
+type EditableStatus = 'available' | 'under_maintenance' | 'inactive'
+
+const STATUS_LABELS: Record<string, string> = {
+  available: 'Available',
+  assigned: 'Assigned',
+  on_trip: 'On Trip',
+  under_maintenance: 'Under Maintenance',
+  inactive: 'Inactive',
+}
+
+const EDITABLE_STATUSES: EditableStatus[] = ['available', 'under_maintenance', 'inactive']
+
+// Tables whose rows point at a vehicle; any match means the vehicle has history.
+const VEHICLE_REFERENCE_TABLES = [
+  'dispatches',
+  'deliveries',
+  'loading_unloading_operations',
+  'expenses',
+  'fuel_logs',
+  'vehicle_km_logs',
+  'vehicle_maintenance',
+] as const
 
 function toRow(v: any) {
   return {
@@ -37,6 +65,25 @@ function toRow(v: any) {
     make_model: `${v.make || ''} ${v.model || ''}`.trim() || '-',
     assigned_driver: v.drivers?.full_name || 'Unassigned',
   }
+}
+
+function saveErrorMessage(err: unknown) {
+  return (err as { code?: string } | null)?.code === '23505'
+    ? 'A vehicle with this registration number already exists'
+    : getErrorMessage(err, 'Failed to save to database')
+}
+
+const EMPTY_FORM = {
+  registration_number: '',
+  vehicle_type: 'truck',
+  make_model: '',
+  cargo_capacity_kg: '',
+  fuel_type: 'diesel',
+  current_odometer: '',
+  insurance_expiry: '',
+  fitness_expiry: '',
+  puc_expiry: '',
+  status: 'available',
 }
 
 export default function VehiclesPage() {
@@ -48,13 +95,13 @@ export default function VehiclesPage() {
       const supabase = createClient()
       const { data, error } = await supabase
         .from('vehicles')
-        .select('*, drivers!vehicles_assigned_driver_id_fkey(full_name)')
+        .select(VEHICLE_SELECT)
         .order('created_at', { ascending: false })
 
       if (error) throw error
       setVehicles((data || []).map(toRow))
     } catch (err) {
-      console.error('Failed to load vehicles:', err)
+      console.warn('Failed to load vehicles:', err)
       setVehicles([])
       toast({ title: 'Could not load vehicles', description: getErrorMessage(err), variant: 'error' })
     } finally {
@@ -70,18 +117,110 @@ export default function VehiclesPage() {
   const [submitting, setSubmitting] = useState(false)
   const { can } = useUser()
   const canManage = can('MANAGE_VEHICLES')
-  const emptyForm = {
-    registration_number: '',
-    vehicle_type: 'truck',
-    make_model: '',
-    cargo_capacity_kg: '',
-    fuel_type: 'diesel',
-    current_odometer: '',
-    insurance_expiry: '',
-    fitness_expiry: '',
-    puc_expiry: '',
+  const [formData, setFormData] = useState(EMPTY_FORM)
+  const [editingId, setEditingId] = useState<string | null>(null)
+  // mode 'delete' = no history; 'deactivate' = has trips, fuel, maintenance etc.
+  const [removeTarget, setRemoveTarget] = useState<{ row: any; mode: 'delete' | 'deactivate' } | null>(null)
+  const [removing, setRemoving] = useState(false)
+
+  // 'assigned' / 'on_trip' are controlled by trips, so they are shown read-only.
+  const statusLocked = Boolean(editingId) && !EDITABLE_STATUSES.includes(formData.status as EditableStatus)
+
+  const openCreate = () => {
+    setEditingId(null)
+    setFormData(EMPTY_FORM)
+    setIsOpen(true)
   }
-  const [formData, setFormData] = useState(emptyForm)
+
+  const openEdit = (v: any) => {
+    setEditingId(v.id)
+    setFormData({
+      registration_number: v.registration_number || '',
+      vehicle_type: v.vehicle_type || 'truck',
+      // Create splits on the first space (make = first word), so rejoin with one.
+      make_model: `${v.make || ''} ${v.model || ''}`.trim(),
+      cargo_capacity_kg: v.cargo_capacity_kg == null ? '' : String(v.cargo_capacity_kg),
+      fuel_type: v.fuel_type || 'diesel',
+      current_odometer: v.current_odometer == null ? '' : String(v.current_odometer),
+      insurance_expiry: v.insurance_expiry || '',
+      fitness_expiry: v.fitness_expiry || '',
+      puc_expiry: v.puc_expiry || '',
+      status: v.status || 'available',
+    })
+    setIsOpen(true)
+  }
+
+  // Deleting a vehicle with history would fail or wipe records, so such
+  // vehicles are set inactive instead.
+  const askRemove = async (v: any) => {
+    if (v.status === 'on_trip') {
+      toast({ title: 'Vehicle is on a trip', description: 'Finish the trip first, then remove the vehicle.', variant: 'error' })
+      return
+    }
+    try {
+      const supabase = createClient()
+      const counts = await Promise.all(
+        VEHICLE_REFERENCE_TABLES.map(async table => {
+          const { count, error } = await (supabase.from(table) as any)
+            .select('id', { count: 'exact', head: true })
+            .eq('vehicle_id', v.id)
+          // A table this role cannot read counts as "may have history".
+          return error ? 1 : count ?? 0
+        })
+      )
+      setRemoveTarget({ row: v, mode: counts.some(n => n > 0) ? 'deactivate' : 'delete' })
+    } catch (err) {
+      toast({ title: 'Could not check vehicle history', description: getErrorMessage(err), variant: 'error' })
+    }
+  }
+
+  const handleRemove = async () => {
+    if (!removeTarget || removing) return
+    setRemoving(true)
+    const { row, mode } = removeTarget
+    try {
+      const supabase = createClient()
+      if (mode === 'delete') {
+        const { data, error } = await (supabase.from('vehicles') as any).delete().eq('id', row.id).select('id')
+        if (error) throw error
+        if (!data?.length) throw new Error('You do not have permission to change this vehicle.')
+        setVehicles(prev => prev.filter(v => v.id !== row.id))
+      } else {
+        const { data, error } = await (supabase.from('vehicles') as any)
+          .update({ status: 'inactive' })
+          .eq('id', row.id)
+          .select(VEHICLE_SELECT)
+        if (error) throw error
+        if (!data?.[0]) throw new Error('You do not have permission to change this vehicle.')
+        setVehicles(prev => prev.map(v => (v.id === row.id ? toRow(data[0]) : v)))
+      }
+      toast({ title: mode === 'delete' ? 'Vehicle deleted' : 'Vehicle set inactive', variant: 'success' })
+      setRemoveTarget(null)
+    } catch (err) {
+      toast({
+        title: 'Could not remove vehicle',
+        description: isInUseError(err)
+          ? 'This vehicle is still referenced by other records. Set the vehicle inactive instead.'
+          : getErrorMessage(err),
+        variant: 'error',
+      })
+    } finally {
+      setRemoving(false)
+    }
+  }
+
+  const reactivate = async (v: any) => {
+    const { data, error } = await (createClient().from('vehicles') as any)
+      .update({ status: 'available' })
+      .eq('id', v.id)
+      .select(VEHICLE_SELECT)
+    if (error || !data?.[0]) {
+      toast({ title: 'Could not reactivate vehicle', description: getErrorMessage(error, 'Permission denied'), variant: 'error' })
+      return
+    }
+    setVehicles(prev => prev.map(x => (x.id === v.id ? toRow(data[0]) : x)))
+    toast({ title: 'Vehicle reactivated', variant: 'success' })
+  }
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -108,7 +247,7 @@ export default function VehiclesPage() {
       const supabase = createClient()
       const [make, ...modelParts] = formData.make_model.trim().split(/\s+/)
 
-      const newRecord = {
+      const baseRecord = {
         registration_number: registration,
         vehicle_type: formData.vehicle_type as any,
         make: make || null,
@@ -119,27 +258,34 @@ export default function VehiclesPage() {
         insurance_expiry: formData.insurance_expiry || null,
         fitness_expiry: formData.fitness_expiry || null,
         puc_expiry: formData.puc_expiry || null,
-        status: 'available',
       }
 
-      const { data, error } = await (supabase.from('vehicles') as any)
-        .insert([newRecord])
-        .select('*, drivers!vehicles_assigned_driver_id_fkey(full_name)')
+      let query
+      if (editingId) {
+        // Leave trip-controlled statuses untouched.
+        const updateRecord = statusLocked ? baseRecord : { ...baseRecord, status: formData.status }
+        query = (supabase.from('vehicles') as any).update(updateRecord).eq('id', editingId).select(VEHICLE_SELECT)
+      } else {
+        query = (supabase.from('vehicles') as any).insert([{ ...baseRecord, status: 'available' }]).select(VEHICLE_SELECT)
+      }
+      const { data, error } = await query
       if (error) throw error
-      if (!data?.[0]) throw new Error('The vehicle was not saved. Please try again.')
+      if (!data?.[0]) throw new Error('The vehicle was not saved. You may not have permission.')
 
-      setVehicles(prev => [toRow(data[0]), ...prev])
+      const saved = toRow(data[0])
+      setVehicles(prev => (editingId ? prev.map(v => (v.id === editingId ? saved : v)) : [saved, ...prev]))
       toast({
-        title: 'Vehicle Added',
-        description: `${registration} added to fleet.`,
+        title: editingId ? 'Vehicle Updated' : 'Vehicle Added',
+        description: editingId ? `${registration} updated.` : `${registration} added to fleet.`,
         variant: 'success',
       })
-      setFormData(emptyForm)
+      setFormData(EMPTY_FORM)
+      setEditingId(null)
       setIsOpen(false)
     } catch (err) {
       toast({
-        title: 'Error adding vehicle',
-        description: getErrorMessage(err, 'Failed to save to database'),
+        title: editingId ? 'Error updating vehicle' : 'Error adding vehicle',
+        description: saveErrorMessage(err),
         variant: 'error',
       })
     } finally {
@@ -221,9 +367,26 @@ export default function VehiclesPage() {
             available: 'bg-emerald-50 text-emerald-800 border-emerald-200',
             under_maintenance: 'bg-amber-50 text-amber-800 border-amber-200',
             on_trip: 'bg-indigo-50 text-indigo-800 border-indigo-200',
+            inactive: 'bg-gray-100 text-gray-800 border-gray-200',
           }}
         />
       ),
+    },
+    {
+      id: 'actions',
+      header: '',
+      cell: ({ row }) => {
+        if (!canManage) return null
+        const v = row.original
+        return v.status === 'inactive' ? (
+          <div className="flex items-center gap-1 justify-end">
+            <RowActions label={v.registration_number} onEdit={() => openEdit(v)} />
+            <Button variant="outline" size="sm" className="h-7 text-xs" onClick={() => reactivate(v)}>Reactivate</Button>
+          </div>
+        ) : (
+          <RowActions label={v.registration_number} onEdit={() => openEdit(v)} onDelete={() => askRemove(v)} deleteTitle="Remove" />
+        )
+      },
     },
   ]
 
@@ -236,7 +399,7 @@ export default function VehiclesPage() {
           <Button
             size="sm"
             className="bg-navy-900 hover:bg-navy-950 text-white font-semibold text-xs"
-            onClick={() => setIsOpen(true)}
+            onClick={openCreate}
             disabled={!canManage}
             title={canManage ? undefined : 'You do not have permission to add records here'}
           >
@@ -254,12 +417,21 @@ export default function VehiclesPage() {
         searchPlaceholder="Search vehicle registration no..."
       />
 
-      <Dialog open={isOpen} onOpenChange={setIsOpen}>
+      <Dialog
+        open={isOpen}
+        onOpenChange={(open) => {
+          if (submitting) return
+          setIsOpen(open)
+          if (!open) setEditingId(null)
+        }}
+      >
         <DialogContent className="max-w-md">
           <DialogHeader>
-            <DialogTitle className="text-lg font-bold text-navy-950">Add Vehicle to Fleet</DialogTitle>
+            <DialogTitle className="text-lg font-bold text-navy-950">{editingId ? 'Edit Vehicle' : 'Add Vehicle to Fleet'}</DialogTitle>
             <DialogDescription className="text-xs text-gray-500">
-              Register commercial transport truck, tempo or mini-truck.
+              {editingId
+                ? 'Update vehicle details, certificate expiries or status.'
+                : 'Register commercial transport truck, tempo or mini-truck.'}
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={handleCreate} className="space-y-3 pt-2">
@@ -346,17 +518,57 @@ export default function VehiclesPage() {
                 />
               </div>
             </div>
+            {editingId && (
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold">Status</Label>
+                {statusLocked ? (
+                  <p className="text-sm font-semibold text-navy-950 py-1.5">
+                    {STATUS_LABELS[formData.status] || formData.status}
+                    <span className="block text-[11px] font-normal text-gray-500">Set by the current trip / assignment.</span>
+                  </p>
+                ) : (
+                  <Select
+                    value={formData.status}
+                    onValueChange={(val) => setFormData({ ...formData, status: val })}
+                  >
+                    <SelectTrigger>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {EDITABLE_STATUSES.map(s => (
+                        <SelectItem key={s} value={s}>{STATUS_LABELS[s]}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                )}
+              </div>
+            )}
             <DialogFooter className="pt-2">
-              <Button type="button" variant="outline" onClick={() => setIsOpen(false)}>
+              <Button type="button" variant="outline" disabled={submitting} onClick={() => { setIsOpen(false); setEditingId(null) }}>
                 Cancel
               </Button>
               <Button type="submit" disabled={submitting} className="bg-navy-900 hover:bg-navy-950 text-white font-semibold">
-                Register Vehicle
+                {editingId ? 'Save Changes' : 'Register Vehicle'}
               </Button>
             </DialogFooter>
           </form>
         </DialogContent>
       </Dialog>
+
+      <ConfirmDialog
+        open={Boolean(removeTarget)}
+        onOpenChange={(o) => !o && !removing && setRemoveTarget(null)}
+        title={removeTarget?.mode === 'delete' ? 'Delete vehicle?' : 'Set vehicle inactive?'}
+        description={
+          removeTarget?.mode === 'delete'
+            ? 'This vehicle has no trips, fuel, expenses or maintenance on record and will be deleted permanently.'
+            : 'This vehicle has trips, fuel, expenses or maintenance on record, so it will be marked inactive instead of deleted. You can reactivate it later.'
+        }
+        confirmLabel={removeTarget?.mode === 'delete' ? 'Delete' : 'Set inactive'}
+        variant="destructive"
+        loading={removing}
+        onConfirm={handleRemove}
+      />
     </div>
   )
 }

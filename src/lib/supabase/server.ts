@@ -8,8 +8,8 @@ import { requirePublicSupabaseConfig } from '@/lib/supabase/config'
  * Uses the publishable key + the user's session cookie, so RLS applies. It must use
  * the same URL as the browser client because the auth cookie name is derived from it.
  */
-export function createClient() {
-  const cookieStore = cookies()
+export async function createClient() {
+  const cookieStore = await cookies()
   const { url, publishableKey } = requirePublicSupabaseConfig()
 
   return createServerClient<Database>(

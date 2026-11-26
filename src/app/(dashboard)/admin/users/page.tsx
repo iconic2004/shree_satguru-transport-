@@ -32,6 +32,8 @@ import { getErrorMessage } from '@/lib/utils/errors'
 import { validateNewPassword } from '@/lib/utils/validation'
 import { useUser } from '@/lib/hooks/use-user'
 
+const NO_DRIVER = '__none__'
+
 export default function UsersAdminPage() {
   const [users, setUsers] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
@@ -44,7 +46,7 @@ export default function UsersAdminPage() {
       if (!res.ok || !json?.success) throw new Error(json?.error || `Request failed (${res.status})`)
       setUsers(json.data)
     } catch (err) {
-      console.error('Failed to load users:', err)
+      console.warn('Failed to load users:', err)
       setUsers([])
       toast({ title: 'Could not load users', description: getErrorMessage(err), variant: 'error' })
     } finally {
@@ -52,8 +54,51 @@ export default function UsersAdminPage() {
     }
   }
 
+  // Driver records, so a login with the Driver role can be linked to the
+  // driver it belongs to (needed for the driver to see and deliver trips).
+  const [driverRecords, setDriverRecords] = useState<Array<{ id: string; full_name: string; profile_id: string | null }>>([])
+  const [linkingId, setLinkingId] = useState<string | null>(null)
+
+  const loadDriverRecords = async () => {
+    const { data, error } = await createClient().from('drivers').select('id, full_name, profile_id').order('full_name')
+    if (error) {
+      console.warn('Failed to load drivers:', error.message)
+      return
+    }
+    setDriverRecords((data as any[]) || [])
+  }
+
+  const linkDriver = async (userId: string, driverId: string) => {
+    setLinkingId(userId)
+    try {
+      const supabase = createClient()
+      const { error: clearError } = await (supabase.from('drivers') as any).update({ profile_id: null }).eq('profile_id', userId)
+      if (clearError) throw clearError
+      if (driverId !== NO_DRIVER) {
+        const { data, error } = await (supabase.from('drivers') as any)
+          .update({ profile_id: userId })
+          .eq('id', driverId)
+          .select('id')
+        if (error) throw error
+        if (!data?.length) throw new Error('The driver record could not be updated.')
+      }
+      await loadDriverRecords()
+      toast({
+        title: driverId === NO_DRIVER ? 'Driver unlinked' : 'Driver linked',
+        description: driverId === NO_DRIVER ? 'This login is no longer linked to a driver.' : 'This login can now see and update its own trips and deliveries.',
+        variant: 'success',
+      })
+    } catch (err) {
+      toast({ title: 'Could not link driver', description: getErrorMessage(err), variant: 'error' })
+      await loadDriverRecords()
+    } finally {
+      setLinkingId(null)
+    }
+  }
+
   useEffect(() => {
     loadUsers()
+    loadDriverRecords()
   }, [])
 
   const [isOpen, setIsOpen] = useState(false)
@@ -119,8 +164,10 @@ export default function UsersAdminPage() {
       setUsers(prev => prev.map(u => (u.id === id ? { ...u, is_active: json.data.is_active } : u)))
       toast({
         title: json.data.is_active ? 'User Activated' : 'User Deactivated',
-        description: json.data.is_active ? 'The user can sign in again.' : 'The user has been signed out and blocked.',
-        variant: 'success',
+        description: json.warning
+          ? json.warning
+          : json.data.is_active ? 'The user can sign in again.' : 'The user is blocked from signing in and using the app.',
+        variant: json.warning ? 'warning' : 'success',
       })
     } catch (err) {
       toast({ title: 'Could not change status', description: getErrorMessage(err), variant: 'error' })
@@ -148,6 +195,30 @@ export default function UsersAdminPage() {
           {ROLE_LABELS[row.original.role as UserRole]}
         </span>
       ),
+    },
+    {
+      id: 'driver_link',
+      header: 'Driver Record',
+      cell: ({ row }) => {
+        if (row.original.role !== 'driver') return <span className="text-xs text-gray-400">-</span>
+        const linked = driverRecords.find(d => d.profile_id === row.original.id)
+        const options = driverRecords.filter(d => !d.profile_id || d.profile_id === row.original.id)
+        return (
+          <Select
+            value={linked?.id ?? NO_DRIVER}
+            onValueChange={(val) => linkDriver(row.original.id, val)}
+            disabled={!canManage || linkingId === row.original.id}
+          >
+            <SelectTrigger className="h-8 text-xs w-44" aria-label={`Driver record for ${row.original.full_name}`}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={NO_DRIVER}>Not linked</SelectItem>
+              {options.map(d => <SelectItem key={d.id} value={d.id}>{d.full_name}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        )
+      },
     },
     {
       accessorKey: 'phone',

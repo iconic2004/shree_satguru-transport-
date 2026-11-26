@@ -115,6 +115,19 @@ describe('CSV export', () => {
 })
 
 describe('getErrorMessage', () => {
+  it('explains a missing database update instead of a vague error', () => {
+    const cases = [
+      { code: 'PGRST204', message: "Could not find the 'entry_type' column of 'goods_receipts' in the schema cache" },
+      { code: 'PGRST205', message: "Could not find the table 'public.vehicle_km_logs' in the schema cache" },
+      { code: '42703', message: 'column customers.customer_type does not exist' },
+      { code: '23502', message: 'null value in column "consignor_company_id" of relation "goods_receipts" violates not-null constraint' },
+      { message: 'Photo upload failed: Bucket not found' },
+    ]
+    for (const c of cases) expect(getErrorMessage(c)).toContain('Database update missing: run supabase/APPLY_PENDING_UPDATES.sql')
+    // Ordinary errors are unchanged
+    expect(getErrorMessage({ code: '23502', message: 'null value in column "name"' })).toBe('A required field is missing.')
+  })
+
   it('maps Postgres / PostgREST codes to user-friendly text', () => {
     expect(getErrorMessage({ code: '23505', message: 'duplicate key' })).toMatch(/already exists/)
     expect(getErrorMessage({ code: '42501', message: 'denied' })).toMatch(/permission/)

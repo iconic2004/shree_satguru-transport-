@@ -7,7 +7,9 @@ const state: {
   profile: { role: string; is_active: boolean } | null
   throwOnGetUser: boolean
   signedOut: boolean
-} = { user: null, profile: null, throwOnGetUser: false, signedOut: false }
+  signOutScope: string | undefined
+  profileError: { code: string; message: string } | null
+} = { user: null, profile: null, throwOnGetUser: false, signedOut: false, signOutScope: undefined, profileError: null }
 
 vi.mock('@supabase/ssr', () => ({
   createServerClient: () => ({
@@ -16,15 +18,16 @@ vi.mock('@supabase/ssr', () => ({
         if (state.throwOnGetUser) throw new Error('network down')
         return { data: { user: state.user }, error: null }
       },
-      signOut: async () => {
+      signOut: async (opts?: { scope?: string }) => {
         state.signedOut = true
+        state.signOutScope = opts?.scope
         return { error: null }
       },
     },
     from: () => ({
       select: () => ({
         eq: () => ({
-          maybeSingle: async () => ({ data: state.profile, error: null }),
+          maybeSingle: async () => ({ data: state.profileError ? null : state.profile, error: state.profileError }),
         }),
       }),
     }),
@@ -48,6 +51,8 @@ beforeEach(() => {
   state.profile = null
   state.throwOnGetUser = false
   state.signedOut = false
+  state.signOutScope = undefined
+  state.profileError = null
 })
 
 afterEach(() => {
@@ -56,11 +61,11 @@ afterEach(() => {
 
 describe('middleware: unauthenticated access', () => {
   it('redirects protected pages to /login with redirectTo', async () => {
-    const res = await updateSession(req('/billing?month=10'))
+    const res = await updateSession(req('/payments?month=10'))
     const loc = location(res)
     expect(res.status).toBe(307)
     expect(loc?.pathname).toBe('/login')
-    expect(loc?.searchParams.get('redirectTo')).toBe('/billing?month=10')
+    expect(loc?.searchParams.get('redirectTo')).toBe('/payments?month=10')
   })
 
   it('serves public auth pages', async () => {
@@ -77,7 +82,7 @@ describe('middleware: unauthenticated access', () => {
   })
 
   it('does not treat dotted query strings as static files', async () => {
-    const res = await updateSession(req('/billing?file=a.csv'))
+    const res = await updateSession(req('/payments?file=a.csv'))
     expect(location(res)?.pathname).toBe('/login')
   })
 
@@ -109,7 +114,7 @@ describe('middleware: fails closed', () => {
 
   it('blocks protected pages when the auth check throws (regression: used to pass through)', async () => {
     state.throwOnGetUser = true
-    const res = await updateSession(req('/billing'))
+    const res = await updateSession(req('/payments'))
     expect(location(res)?.pathname).toBe('/login')
     expect(location(res)?.searchParams.get('error')).toBe('unavailable')
   })
@@ -134,16 +139,16 @@ describe('middleware: authenticated access', () => {
   it('redirects a role away from pages it may not open', async () => {
     state.user = { id: 'u1' }
     state.profile = { role: 'warehouse_staff', is_active: true }
-    const res = await updateSession(req('/billing'))
+    const res = await updateSession(req('/payments'))
     const loc = location(res)
     expect(loc?.pathname).toBe('/dashboard')
-    expect(loc?.searchParams.get('denied')).toBe('/billing')
+    expect(loc?.searchParams.get('denied')).toBe('/payments')
   })
 
   it('allows a role onto pages it may open', async () => {
     state.user = { id: 'u1' }
     state.profile = { role: 'accountant', is_active: true }
-    const res = await updateSession(req('/billing'))
+    const res = await updateSession(req('/payments'))
     expect(location(res)).toBeNull()
   })
 
@@ -152,5 +157,31 @@ describe('middleware: authenticated access', () => {
     state.profile = { role: 'operations_manager', is_active: true }
     expect(location(await updateSession(req('/login')))?.pathname).toBe('/dashboard')
     expect(location(await updateSession(req('/reset-password')))).toBeNull()
+  })
+})
+
+describe('middleware: session robustness', () => {
+  it('does NOT sign the user out when the profile lookup fails (transient DB error)', async () => {
+    state.user = { id: 'u1' }
+    state.profileError = { code: '57014', message: 'canceling statement due to statement timeout' }
+    const res = await updateSession(req('/dashboard'))
+    expect(state.signedOut).toBe(false)
+    expect(location(res)?.searchParams.get('error')).toBe('unavailable')
+  })
+
+  it('signs a deactivated user out of this browser only (not every device)', async () => {
+    state.user = { id: 'u1' }
+    state.profile = { role: 'admin', is_active: false }
+    await updateSession(req('/dashboard'))
+    expect(state.signedOut).toBe(true)
+    expect(state.signOutScope).toBe('local')
+  })
+
+  it('renders /login for a deactivated user instead of redirecting (no redirect loop)', async () => {
+    state.user = { id: 'u1' }
+    state.profile = { role: 'admin', is_active: false }
+    const res = await updateSession(req('/login?error=inactive'))
+    expect(res.headers.get('location')).toBeNull()
+    expect(res.status).toBe(200)
   })
 })

@@ -13,10 +13,14 @@ import { Warehouse, CheckSquare, Box, ShieldCheck, RefreshCw, AlertTriangle } fr
 import { toast } from '@/lib/hooks/use-toast'
 import { getErrorMessage } from '@/lib/utils/errors'
 import { useUser } from '@/lib/hooks/use-user'
+import { fetchAll } from '@/lib/supabase/fetch-all'
+import { istDate } from '@/lib/dashboard-metrics'
+import { todayIST } from '@/lib/utils/validation'
 
 /** Goods physically held in a godown (excludes expected, dispatched, delivered, returned). */
 const IN_GODOWN_STATUSES = ['received', 'verification_pending', 'available', 'reserved', 'partially_dispatched', 'damaged', 'on_hold'] as const
-const RELEASED_STATUSES = new Set(['available', 'reserved', 'partially_dispatched'])
+// Free stock only: 'reserved' goods are already planned onto a trip.
+const RELEASED_STATUSES = new Set(['available', 'partially_dispatched'])
 
 function toStockRow(item: any) {
   const items: any[] = item.goods_items || []
@@ -34,7 +38,8 @@ function toStockRow(item: any) {
     available_qty: RELEASED_STATUSES.has(item.status) ? Math.max(actual - damaged, 0) : 0,
     unit: item.unit || 'units',
     status: item.status,
-    aging_days: Math.max(0, Math.floor((Date.now() - new Date(item.received_at || item.created_at).getTime()) / 86400000)),
+    // IST calendar days, same as the Stock Aging report
+    aging_days: Math.max(0, Math.round((Date.parse(todayIST()) - Date.parse(istDate(item.received_at || item.created_at) || todayIST())) / 86400000)),
   }
 }
 
@@ -46,16 +51,15 @@ export default function WarehousePage() {
     try {
       setLoading(true)
       const supabase = createClient()
-      const { data, error } = await supabase
+      // All rows, not just the API's first 1000, so the totals are right.
+      const data = await fetchAll(() => supabase
         .from('goods_receipts')
         .select('*, warehouses(name), warehouse_locations(name), goods_items(accepted_quantity, damaged_quantity)')
         .in('status', IN_GODOWN_STATUSES as unknown as string[])
-        .order('created_at', { ascending: false })
-
-      if (error) throw error
-      setInventory((data || []).map(toStockRow))
+        .order('created_at', { ascending: false }))
+      setInventory(data.map(toStockRow))
     } catch (err) {
-      console.error('Failed to load warehouse stock:', err)
+      console.warn('Failed to load warehouse stock:', err)
       setInventory([])
       toast({ title: 'Could not load warehouse stock', description: getErrorMessage(err), variant: 'error' })
     } finally {
@@ -232,6 +236,7 @@ export default function WarehousePage() {
         />
       </div>
 
+      <div id="inventory" className="scroll-mt-4">
       <DataTable
         columns={columns}
         data={inventory}
@@ -239,6 +244,7 @@ export default function WarehousePage() {
         searchColumn="product_name"
         searchPlaceholder="Search warehouse cargo..."
       />
+      </div>
     </div>
   )
 }

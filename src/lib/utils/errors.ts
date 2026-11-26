@@ -1,3 +1,16 @@
+/** Columns, tables and storage added by migration 00012. */
+const MIGRATION_00012_NAMES = /entry_type|party_name|model_number|customer_type|vehicle_km_logs|odometer-photos|plan_dispatch|start_dispatch|complete_dispatch|cancel_dispatch/
+
+function isMissingMigration(code: string | undefined, message: string): boolean {
+  if (/bucket not found/i.test(message)) return true
+  // Old NOT NULL rules that 00012 relaxes for ARA / SALES entries
+  if (code === '23502' && /"(consignor_company_id|invoice_number)"/.test(message)) return true
+  const schemaError =
+    code === 'PGRST202' || code === 'PGRST204' || code === 'PGRST205' || code === '42703' || code === '42P01' || code === '42883' ||
+    /could not find the .* (column|table)|schema cache|does not exist/i.test(message)
+  return schemaError && MIGRATION_00012_NAMES.test(message)
+}
+
 interface ErrorLike {
   message?: unknown
   code?: unknown
@@ -16,7 +29,16 @@ export function getErrorMessage(err: unknown, fallback = 'Something went wrong. 
   const code = typeof e.code === 'string' ? e.code : undefined
   const message = typeof e.message === 'string' ? e.message : undefined
 
+  // The database is missing columns / tables / storage that this version of
+  // the app needs: the SQL migration has not been run (or the API schema
+  // cache has not reloaded yet). Say so instead of a vague error.
+  if (message && isMissingMigration(code, message)) {
+    return `Database update missing: run supabase/APPLY_PENDING_UPDATES.sql in the Supabase SQL Editor, then reload this page. (${message})`
+  }
+
   switch (code) {
+    case '22003':
+      return 'A number is too large. Please check the values you entered.'
     case '23505':
       return 'A record with these details already exists (duplicate number or name).'
     case '23503':

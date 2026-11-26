@@ -46,7 +46,12 @@ export function ConfirmDialog({
         <AlertDialogFooter>
           <AlertDialogCancel disabled={loading}>{cancelLabel}</AlertDialogCancel>
           <AlertDialogAction
-            onClick={onConfirm}
+            onClick={(e) => {
+              // Keep the dialog open while the action runs so "Processing..."
+              // shows and errors appear in context; the caller closes it.
+              e.preventDefault()
+              onConfirm()
+            }}
             disabled={loading}
             className={
               variant === 'destructive'

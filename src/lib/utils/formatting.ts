@@ -100,9 +100,11 @@ export function getCurrentMonthRange(): { start: string; end: string } {
   const istDate = new Date(now.toLocaleString('en-US', { timeZone: 'Asia/Kolkata' }))
   const year = istDate.getFullYear()
   const month = istDate.getMonth()
-  const start = new Date(year, month, 1).toISOString().split('T')[0]
-  const end = new Date(year, month + 1, 0).toISOString().split('T')[0]
-  return { start, end }
+  // Build YYYY-MM-DD directly: toISOString() would shift local midnight back
+  // a day in timezones east of UTC (e.g. IST).
+  const pad = (n: number) => String(n).padStart(2, '0')
+  const lastDay = new Date(Date.UTC(year, month + 1, 0)).getUTCDate()
+  return { start: `${year}-${pad(month + 1)}-01`, end: `${year}-${pad(month + 1)}-${pad(lastDay)}` }
 }
 
 /**

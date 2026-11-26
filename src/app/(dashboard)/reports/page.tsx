@@ -5,7 +5,7 @@ import { PageHeader } from '@/components/shared/page-header'
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { createClient } from '@/lib/supabase/client'
-import { Download, Printer, TrendingUp, Package, Truck, Users, Loader2 } from 'lucide-react'
+import { Download, Printer, TrendingUp, Package, Truck, Users, Loader2, Gauge } from 'lucide-react'
 import { toast } from '@/lib/hooks/use-toast'
 import { getErrorMessage } from '@/lib/utils/errors'
 import { useUser } from '@/lib/hooks/use-user'
@@ -18,6 +18,8 @@ interface ReportItem {
   key: ReportKey
   title: string
   desc: string
+  /** Extra permission needed (the data behind it is restricted to these roles). */
+  permission?: Permission
 }
 
 interface ReportCategory {
@@ -43,7 +45,18 @@ const REPORTS: ReportCategory[] = [
     items: [
       { key: 'dispatch_register', title: 'Monthly Dispatch Register', desc: 'All truck trips, distances, load utilisation and cost per trip' },
       { key: 'delivery_pod', title: 'Delivery Success & POD Report', desc: 'Delivery status, receiver details and failed stop reasons' },
-      { key: 'fuel_toll', title: 'Vehicle Fuel & Toll Consumption', desc: 'Diesel and FASTag toll expenses per vehicle' },
+      { key: 'fuel_toll', title: 'Vehicle Fuel & Toll Consumption', desc: 'Diesel and FASTag toll expenses per vehicle', permission: 'VIEW_EXPENSES' },
+    ],
+  },
+  {
+    category: 'KM & Fuel Tracking',
+    icon: Gauge,
+    permission: 'VIEW_FUEL',
+    items: [
+      { key: 'km_fuel_daily', title: 'Daily KM & Fuel Log', desc: 'Opening / closing KM, distance, diesel, fuel cost and photo check per truck per day' },
+      { key: 'km_fuel_weekly', title: 'Weekly KM & Fuel Summary', desc: 'Truck-wise distance, diesel, fuel cost and mileage per week' },
+      { key: 'km_fuel_monthly', title: 'Monthly KM & Fuel Summary', desc: 'Truck-wise distance, diesel, fuel cost and mileage per month' },
+      { key: 'truck_mileage', title: 'Truck-wise Mileage Statement', desc: 'All-time km per litre and fuel cost per km for each truck' },
     ],
   },
   {
@@ -51,8 +64,8 @@ const REPORTS: ReportCategory[] = [
     icon: Users,
     items: [
       { key: 'muster_roll', title: 'Monthly Driver & Labour Muster Roll', desc: 'Attendance recorded this month for drivers and staff' },
-      { key: 'advances', title: 'Staff Advance & Recovery Statement', desc: 'Issued cash advances, applied deductions and unapplied balances' },
-      { key: 'payroll', title: 'Payroll Settlement Statements', desc: 'Payroll entries with gross, deductions, net and payment status' },
+      { key: 'advances', title: 'Staff Advance & Recovery Statement', desc: 'Issued cash advances, applied deductions and unapplied balances', permission: 'VIEW_ADVANCES' },
+      { key: 'payroll', title: 'Payroll Settlement Statements', desc: 'Payroll entries with gross, deductions, net and payment status', permission: 'VIEW_PAYROLL' },
     ],
   },
   {
@@ -101,7 +114,10 @@ export default function ReportsPage() {
     }
   }
 
-  const visibleReports = REPORTS.filter(cat => !cat.permission || can(cat.permission))
+  const visibleReports = REPORTS
+    .filter(cat => !cat.permission || can(cat.permission))
+    .map(cat => ({ ...cat, items: cat.items.filter(item => !item.permission || can(item.permission)) }))
+    .filter(cat => cat.items.length > 0)
 
   return (
     <div className="space-y-6">

@@ -34,7 +34,7 @@ export default function NotificationsPage() {
         time: n.created_at ? getRelativeTime(n.created_at) : '',
       })))
     } catch (err) {
-      console.error('Failed to load notifications:', err)
+      console.warn('Failed to load notifications:', err)
       setNotifications([])
       toast({ title: 'Could not load notifications', description: getErrorMessage(err), variant: 'error' })
     } finally {

@@ -16,7 +16,7 @@ export async function GET(request: NextRequest) {
   const type = searchParams.get('type') as EmailOtpType | null
   const next = safeRedirectPath(searchParams.get('next'))
 
-  const supabase = createClient()
+  const supabase = await createClient()
 
   let failed = true
   if (code) {

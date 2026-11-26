@@ -23,6 +23,12 @@ describe('getRequiredPermission', () => {
     expect(getRequiredPermission('/staffing')).toBeNull()
   })
 
+  it('protects the Fuel & KM log and no longer maps removed modules', () => {
+    expect(getRequiredPermission('/fuel-tracking')).toBe('VIEW_FUEL')
+    expect(getRequiredPermission('/companies')).toBeNull()
+    expect(getRequiredPermission('/billing')).toBeNull()
+  })
+
   it('leaves common pages open to any signed-in user', () => {
     expect(getRequiredPermission('/dashboard')).toBeNull()
     expect(getRequiredPermission('/notifications')).toBeNull()
@@ -33,19 +39,21 @@ describe('getRequiredPermission', () => {
 describe('canAccessRoute — role matrix for the four primary roles', () => {
   const matrix: Array<[UserRole, string, boolean]> = [
     // Super Admin: everything
-    ['super_admin', '/billing', true],
+    ['super_admin', '/payments', true],
+    ['super_admin', '/fuel-tracking', true],
+    ['admin', '/fuel-tracking', true],
     ['super_admin', '/admin/users', true],
     ['super_admin', '/staff/payroll', true],
     // Operations Manager
     ['operations_manager', '/dispatch', true],
     ['operations_manager', '/goods', true],
-    ['operations_manager', '/billing', false],
     ['operations_manager', '/payments', false],
+    ['operations_manager', '/fuel-tracking', false],
     ['operations_manager', '/staff/payroll', false],
     ['operations_manager', '/admin/users', false],
     // Accountant
-    ['accountant', '/billing', true],
     ['accountant', '/payments', true],
+    ['accountant', '/fuel-tracking', false],
     ['accountant', '/expenses', true],
     ['accountant', '/staff/payroll', true],
     ['accountant', '/dispatch', false],
@@ -56,8 +64,8 @@ describe('canAccessRoute — role matrix for the four primary roles', () => {
     ['warehouse_staff', '/warehouse', true],
     ['warehouse_staff', '/loading-unloading', true],
     ['warehouse_staff', '/dispatch', true], // view only (VIEW_DISPATCH)
-    ['warehouse_staff', '/billing', false],
     ['warehouse_staff', '/payments', false],
+    ['warehouse_staff', '/fuel-tracking', false],
     ['warehouse_staff', '/drivers', false],
     ['warehouse_staff', '/staff', false],
     ['warehouse_staff', '/reports', false],
@@ -69,7 +77,7 @@ describe('canAccessRoute — role matrix for the four primary roles', () => {
   })
 
   it('denies restricted routes when the role is unknown', () => {
-    expect(canAccessRoute(null, '/billing')).toBe(false)
+    expect(canAccessRoute(null, '/payments')).toBe(false)
     expect(canAccessRoute(undefined, '/admin/users')).toBe(false)
     expect(canAccessRoute(null, '/dashboard')).toBe(true)
   })
@@ -99,7 +107,7 @@ describe('public routes', () => {
 
 describe('safeRedirectPath (open-redirect protection)', () => {
   it('accepts same-origin paths', () => {
-    expect(safeRedirectPath('/billing')).toBe('/billing')
+    expect(safeRedirectPath('/payments')).toBe('/payments')
     expect(safeRedirectPath('/goods?tab=1')).toBe('/goods?tab=1')
   })
 
@@ -113,7 +121,7 @@ describe('safeRedirectPath (open-redirect protection)', () => {
     undefined,
     '/login',
     '/forgot-password',
-    '/billing\r\nSet-Cookie: x=1',
+    '/payments\r\nSet-Cookie: x=1',
   ])('rejects %j', (target) => {
     expect(safeRedirectPath(target as string | null | undefined)).toBe('/dashboard')
   })

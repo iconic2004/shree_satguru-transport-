@@ -31,6 +31,7 @@ import { toast } from '@/lib/hooks/use-toast'
 import { getErrorMessage } from '@/lib/utils/errors'
 import { parseAmount, todayIST, addDays } from '@/lib/utils/validation'
 import { useUser } from '@/lib/hooks/use-user'
+import { fetchAll } from '@/lib/supabase/fetch-all'
 
 interface Person {
   key: string
@@ -65,23 +66,25 @@ export default function StaffAdvancesPage() {
     try {
       setLoading(true)
       const supabase = createClient()
-      const [advRes, drvRes, stfRes] = await Promise.all([
-        supabase
+      const [advRows, drvRes, stfRes] = await Promise.all([
+        // All rows so the totals owed by staff are complete.
+        fetchAll(() => supabase
           .from('staff_advances')
           .select('*, drivers(full_name), staff_members(full_name)')
-          .order('advance_date', { ascending: false }),
+          .order('advance_date', { ascending: false })),
         supabase.from('drivers').select('id, full_name').eq('employment_status', 'active').order('full_name'),
         supabase.from('staff_members').select('id, full_name, staff_type').eq('employment_status', 'active').order('full_name'),
       ])
 
-      if (advRes.error) throw advRes.error
-      setAdvances((advRes.data || []).map(toRow))
+      if (drvRes.error) throw drvRes.error
+      if (stfRes.error) throw stfRes.error
+      setAdvances(advRows.map(toRow))
       setPeople([
         ...((drvRes.data as any[]) || []).map(d => ({ key: `drv:${d.id}`, id: d.id, kind: 'driver' as const, name: d.full_name, staff_type: 'driver' })),
         ...((stfRes.data as any[]) || []).map(s => ({ key: `stf:${s.id}`, id: s.id, kind: 'staff' as const, name: s.full_name, staff_type: s.staff_type || 'labourer' })),
       ])
     } catch (err) {
-      console.error('Failed to load advances:', err)
+      console.warn('Failed to load advances:', err)
       setAdvances([])
       toast({ title: 'Could not load advances', description: getErrorMessage(err), variant: 'error' })
     } finally {

@@ -2,6 +2,10 @@ import type { SupabaseClient } from '@supabase/supabase-js'
 import type { CsvValue } from '@/lib/utils/csv'
 import { roundMoney } from '@/lib/utils/finance'
 import { todayIST } from '@/lib/utils/validation'
+import { istDate } from '@/lib/dashboard-metrics'
+import { fetchAll } from '@/lib/supabase/fetch-all'
+import { formatDateTime } from '@/lib/utils/formatting'
+import { dailyDistance, summarizeByPeriod, summarizeByVehicle, type FuelPeriod } from '@/lib/fuel'
 
 export type ReportKey =
   | 'goods_inward'
@@ -10,6 +14,10 @@ export type ReportKey =
   | 'dispatch_register'
   | 'delivery_pod'
   | 'fuel_toll'
+  | 'km_fuel_daily'
+  | 'km_fuel_weekly'
+  | 'km_fuel_monthly'
+  | 'truck_mileage'
   | 'muster_roll'
   | 'advances'
   | 'payroll'
@@ -28,16 +36,15 @@ const IN_GODOWN = ['received', 'verification_pending', 'available', 'reserved', 
 
 function daysBetween(fromIso: string | null | undefined, toIso: string = todayIST()): number | null {
   if (!fromIso) return null
-  const from = Date.parse(fromIso.slice(0, 10))
+  const from = Date.parse(istDate(fromIso) ?? '')
   const to = Date.parse(toIso)
   if (Number.isNaN(from) || Number.isNaN(to)) return null
   return Math.floor((to - from) / 86400000)
 }
 
-async function run<T = any>(query: PromiseLike<{ data: T[] | null; error: any }>): Promise<T[]> {
-  const { data, error } = await query
-  if (error) throw error
-  return data || []
+/** Reads every row (paged past the API's 1000-row limit). */
+function run<T = any>(build: () => any): Promise<T[]> {
+  return fetchAll<T>(build)
 }
 
 /** First day of the current IST month, YYYY-MM-DD. */
@@ -56,16 +63,29 @@ export function receivablesBucket(daysOverdue: number | null): string {
 export async function buildReport(supabase: Client, key: ReportKey): Promise<ReportTable> {
   switch (key) {
     case 'goods_inward': {
-      const rows = await run(supabase.from('goods_receipts')
-        .select('invoice_number, challan_number, invoice_date, product_name, quantity, unit, weight_kg, delivery_city, priority, status, created_at, companies(name), customers(name)')
+      const rows = await run(() => supabase.from('goods_receipts')
+        .select('entry_type, party_name, contact_number, model_number, invoice_number, product_name, quantity, unit, delivery_city, status, created_at, companies(name), customers(name)')
         .order('created_at', { ascending: false }))
       return {
-        headers: ['Invoice No', 'Challan No', 'Invoice Date', 'Consignor', 'Consignee', 'Product', 'Quantity', 'Unit', 'Weight (kg)', 'Destination', 'Priority', 'Status', 'Received On'],
-        rows: rows.map((r: any) => [r.invoice_number, r.challan_number, r.invoice_date, r.companies?.name, r.customers?.name, r.product_name, Number(r.quantity), r.unit, Number(r.weight_kg), r.delivery_city, r.priority, r.status, r.created_at?.slice(0, 10)]),
+        headers: ['Type', 'Party Name', 'Mobile Number', 'Model Number', 'Quantity', 'Invoice Number', 'Location', 'Status', 'Received On'],
+        rows: rows.map((r: any) => {
+          const ara = r.entry_type === 'ara'
+          return [
+            ara ? 'ARA' : 'SALES',
+            r.party_name || r.customers?.name || r.companies?.name,
+            r.contact_number,
+            r.model_number || r.product_name,
+            ara ? null : Number(r.quantity),
+            r.invoice_number,
+            r.delivery_city,
+            r.status,
+            istDate(r.created_at),
+          ]
+        }),
       }
     }
     case 'stock_aging': {
-      const rows = await run(supabase.from('goods_receipts')
+      const rows = await run(() => supabase.from('goods_receipts')
         .select('invoice_number, product_name, quantity, unit, weight_kg, declared_value, status, received_at, created_at, warehouses(name)')
         .in('status', IN_GODOWN)
         .order('created_at', { ascending: true }))
@@ -73,12 +93,12 @@ export async function buildReport(supabase: Client, key: ReportKey): Promise<Rep
         headers: ['Invoice No', 'Product', 'Quantity', 'Unit', 'Weight (kg)', 'Declared Value (INR)', 'Warehouse', 'Status', 'Received On', 'Age (days)'],
         rows: rows.map((r: any) => {
           const received = r.received_at || r.created_at
-          return [r.invoice_number, r.product_name, Number(r.quantity), r.unit, Number(r.weight_kg), r.declared_value != null ? Number(r.declared_value) : null, r.warehouses?.name, r.status, received?.slice(0, 10), daysBetween(received)]
+          return [r.invoice_number, r.product_name, Number(r.quantity), r.unit, Number(r.weight_kg), r.declared_value != null ? Number(r.declared_value) : null, r.warehouses?.name, r.status, istDate(received), daysBetween(received)]
         }),
       }
     }
     case 'discrepancy': {
-      const rows = await run(supabase.from('goods_items')
+      const rows = await run(() => supabase.from('goods_items')
         .select('product_name, quantity, accepted_quantity, damaged_quantity, missing_quantity, excess_quantity, rejected_quantity, notes, goods_receipts(invoice_number)')
         .or('damaged_quantity.gt.0,missing_quantity.gt.0,excess_quantity.gt.0,rejected_quantity.gt.0'))
       return {
@@ -87,7 +107,7 @@ export async function buildReport(supabase: Client, key: ReportKey): Promise<Rep
       }
     }
     case 'dispatch_register': {
-      const rows = await run(supabase.from('dispatches')
+      const rows = await run(() => supabase.from('dispatches')
         .select('dispatch_number, dispatch_date, status, planned_distance_km, actual_distance_km, cargo_weight_kg, capacity_utilization_pct, planned_cost, actual_cost, vehicles(registration_number), drivers(full_name)')
         .order('dispatch_date', { ascending: false }))
       return {
@@ -96,19 +116,19 @@ export async function buildReport(supabase: Client, key: ReportKey): Promise<Rep
       }
     }
     case 'delivery_pod': {
-      const rows = await run(supabase.from('deliveries')
+      const rows = await run(() => supabase.from('deliveries')
         .select('status, destination_city, receiver_name, actual_arrival, failure_reason, customers(name), dispatches(dispatch_number), proof_of_delivery(receiver_name, receiver_phone, captured_at)')
         .order('created_at', { ascending: false }))
       return {
         headers: ['Dispatch No', 'Customer', 'Destination', 'Status', 'Delivered At', 'Receiver', 'Receiver Phone', 'POD Captured', 'Failure Reason'],
         rows: rows.map((r: any) => {
           const pod = (r.proof_of_delivery || [])[0]
-          return [r.dispatches?.dispatch_number, r.customers?.name, r.destination_city, r.status, r.actual_arrival, pod?.receiver_name || r.receiver_name, pod?.receiver_phone, pod ? 'Yes' : 'No', r.failure_reason]
+          return [r.dispatches?.dispatch_number, r.customers?.name, r.destination_city, r.status, r.actual_arrival ? formatDateTime(r.actual_arrival) + ' IST' : null, pod?.receiver_name || r.receiver_name, pod?.receiver_phone, pod ? 'Yes' : 'No', r.failure_reason]
         }),
       }
     }
     case 'fuel_toll': {
-      const rows = await run(supabase.from('expenses')
+      const rows = await run(() => supabase.from('expenses')
         .select('expense_date, category, amount, payment_method, vendor, description, vehicles(registration_number)')
         .in('category', ['diesel_fuel', 'toll'])
         .order('expense_date', { ascending: false }))
@@ -117,11 +137,43 @@ export async function buildReport(supabase: Client, key: ReportKey): Promise<Rep
         rows: rows.map((r: any) => [r.expense_date, r.vehicles?.registration_number, r.category, Number(r.amount), r.payment_method, r.vendor, r.description]),
       }
     }
+    case 'km_fuel_daily': {
+      const rows = await run<any>(() => supabase.from('vehicle_km_logs')
+        .select('log_date, opening_km, closing_km, diesel_litres, fuel_amount, opening_photo_path, closing_photo_path, remarks, vehicles(registration_number), drivers(full_name)')
+        .order('log_date', { ascending: false }))
+      return {
+        headers: ['Date', 'Truck', 'Driver', 'Opening KM', 'Closing KM', 'Distance (km)', 'Diesel (L)', 'Fuel Cost (INR)', 'Mileage (km/L)', 'Odometer Photos', 'Remarks'],
+        rows: rows.map((r: any) => {
+          const km = dailyDistance(r)
+          const litres = Number(r.diesel_litres) || 0
+          const photos = r.opening_photo_path && (r.closing_km == null || r.closing_photo_path) ? 'Verified' : 'Missing'
+          return [r.log_date, r.vehicles?.registration_number, r.drivers?.full_name, Number(r.opening_km), r.closing_km != null ? Number(r.closing_km) : null, km, litres, Number(r.fuel_amount) || 0, km != null && litres > 0 ? Math.round((km / litres) * 100) / 100 : null, photos, r.remarks]
+        }),
+      }
+    }
+    case 'km_fuel_weekly':
+    case 'km_fuel_monthly': {
+      const period: FuelPeriod = key === 'km_fuel_weekly' ? 'weekly' : 'monthly'
+      const rows = await run<any>(() => supabase.from('vehicle_km_logs')
+        .select('vehicle_id, log_date, opening_km, closing_km, diesel_litres, fuel_amount, vehicles(registration_number)'))
+      return {
+        headers: [period === 'weekly' ? 'Week Starting (Mon)' : 'Month', 'Truck', 'Days Logged', 'Total KM', 'Diesel (L)', 'Fuel Cost (INR)', 'Mileage (km/L)', 'Cost per KM (INR)'],
+        rows: summarizeByPeriod(rows, period).map(r => [r.period, r.registration_number, r.days, r.total_km, r.diesel_litres, r.fuel_amount, r.mileage_kmpl, r.cost_per_km]),
+      }
+    }
+    case 'truck_mileage': {
+      const rows = await run<any>(() => supabase.from('vehicle_km_logs')
+        .select('vehicle_id, log_date, opening_km, closing_km, diesel_litres, fuel_amount, vehicles(registration_number)'))
+      return {
+        headers: ['Truck', 'Days Logged', 'Total KM', 'Diesel (L)', 'Fuel Cost (INR)', 'Mileage (km/L)', 'Cost per KM (INR)'],
+        rows: summarizeByVehicle(rows).map(r => [r.registration_number, r.days, r.total_km, r.diesel_litres, r.fuel_amount, r.mileage_kmpl, r.cost_per_km]),
+      }
+    }
     case 'muster_roll': {
       const from = monthStart()
       const [staff, drivers] = await Promise.all([
-        run(supabase.from('staff_attendance').select('attendance_date, status, remarks, staff_members(full_name, staff_type)').gte('attendance_date', from).order('attendance_date')),
-        run(supabase.from('driver_attendance').select('attendance_date, status, remarks, drivers(full_name)').gte('attendance_date', from).order('attendance_date')),
+        run(() => supabase.from('staff_attendance').select('attendance_date, status, remarks, staff_members(full_name, staff_type)').gte('attendance_date', from).order('attendance_date')),
+        run(() => supabase.from('driver_attendance').select('attendance_date, status, remarks, drivers(full_name)').gte('attendance_date', from).order('attendance_date')),
       ])
       return {
         headers: ['Date', 'Name', 'Role', 'Status', 'Remarks'],
@@ -132,7 +184,7 @@ export async function buildReport(supabase: Client, key: ReportKey): Promise<Rep
       }
     }
     case 'advances': {
-      const rows = await run(supabase.from('staff_advances')
+      const rows = await run(() => supabase.from('staff_advances')
         .select('advance_date, staff_type, amount, applied_amount, remaining_amount, payment_method, reason, status, drivers(full_name), staff_members(full_name)')
         .order('advance_date', { ascending: false }))
       return {
@@ -141,7 +193,7 @@ export async function buildReport(supabase: Client, key: ReportKey): Promise<Rep
       }
     }
     case 'payroll': {
-      const rows = await run(supabase.from('payroll_entries')
+      const rows = await run(() => supabase.from('payroll_entries')
         .select('staff_type, gross_earnings, total_advances_applied, total_deductions, net_payable, amount_paid, outstanding_amount, payment_status, payroll_periods(period_name), drivers(full_name), staff_members(full_name)')
         .order('created_at', { ascending: false }))
       return {
@@ -151,8 +203,8 @@ export async function buildReport(supabase: Client, key: ReportKey): Promise<Rep
     }
     case 'profit_loss': {
       const [invoices, expenses] = await Promise.all([
-        run(supabase.from('invoices').select('invoice_date, subtotal, status')),
-        run(supabase.from('expenses').select('expense_date, amount')),
+        run(() => supabase.from('invoices').select('invoice_date, subtotal, status')),
+        run(() => supabase.from('expenses').select('expense_date, amount')),
       ])
       const months = new Map<string, { revenue: number; expenses: number }>()
       const bucket = (m: string) => months.get(m) ?? months.set(m, { revenue: 0, expenses: 0 }).get(m)!
@@ -169,7 +221,7 @@ export async function buildReport(supabase: Client, key: ReportKey): Promise<Rep
       }
     }
     case 'receivables_aging': {
-      const rows = await run(supabase.from('invoices')
+      const rows = await run(() => supabase.from('invoices')
         .select('invoice_number, invoice_date, due_date, total_amount, paid_amount, outstanding_amount, status, customers(name)')
         .gt('outstanding_amount', 0)
         .not('status', 'in', '(cancelled,credited)')
@@ -184,9 +236,9 @@ export async function buildReport(supabase: Client, key: ReportKey): Promise<Rep
     }
     case 'vehicle_profitability': {
       const [vehicles, items, expenses] = await Promise.all([
-        run(supabase.from('vehicles').select('id, registration_number')),
-        run(supabase.from('invoice_items').select('amount, dispatches(vehicle_id), invoices(status)').not('dispatch_id', 'is', null)),
-        run(supabase.from('expenses').select('vehicle_id, amount').not('vehicle_id', 'is', null)),
+        run(() => supabase.from('vehicles').select('id, registration_number')),
+        run(() => supabase.from('invoice_items').select('amount, dispatches(vehicle_id), invoices(status)').not('dispatch_id', 'is', null)),
+        run(() => supabase.from('expenses').select('vehicle_id, amount').not('vehicle_id', 'is', null)),
       ])
       const revenue = new Map<string, number>()
       items

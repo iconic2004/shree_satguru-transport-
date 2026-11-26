@@ -19,16 +19,6 @@ const ERROR_MESSAGES: Record<string, string> = {
   link: 'The sign-in or password reset link is invalid or has expired. Please request a new one.',
 }
 
-// Demo shortcuts only prefill an email address; a real password is always required.
-// They are hidden unless NEXT_PUBLIC_ENABLE_DEMO_LOGIN is explicitly "true".
-const DEMO_LOGIN_ENABLED = process.env.NEXT_PUBLIC_ENABLE_DEMO_LOGIN === 'true'
-const DEMO_ACCOUNTS = [
-  { label: 'Super Admin', email: 'admin@satgurutransport.com' },
-  { label: 'Ops Manager', email: 'ops@satgurutransport.com' },
-  { label: 'Accountant', email: 'accounts@satgurutransport.com' },
-  { label: 'Warehouse Staff', email: 'godown@satgurutransport.com' },
-]
-
 function LoginForm() {
   const searchParams = useSearchParams()
   const [email, setEmail] = useState('')
@@ -137,31 +127,6 @@ function LoginForm() {
             />
           </div>
 
-          {DEMO_LOGIN_ENABLED && (
-            <div className="pt-2">
-              <p className="text-[11px] font-semibold text-gray-500 uppercase tracking-wider mb-2">
-                Demo accounts (password required):
-              </p>
-              <div className="grid grid-cols-2 gap-2 text-xs">
-                {DEMO_ACCOUNTS.map(acc => (
-                  <Button
-                    key={acc.email}
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    className="h-8 text-xs font-medium border-navy-200 hover:bg-navy-50"
-                    onClick={() => {
-                      setEmail(acc.email)
-                      setPassword('')
-                      document.getElementById('password')?.focus()
-                    }}
-                  >
-                    {acc.label}
-                  </Button>
-                ))}
-              </div>
-            </div>
-          )}
         </CardContent>
         <CardFooter className="pt-2">
           <Button

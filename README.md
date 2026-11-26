@@ -1,6 +1,6 @@
 # Shree Satguru Transport Management System (TMS)
 
-A complete, enterprise-grade Transport Management System web application built for **Shree Satguru Transport** to manage daily operations: incoming goods, godown storage, loading/unloading, vehicle dispatch planning, delivery tracking with Proof of Delivery (POD), drivers, labourers, attendance, advances, salary settlements, fleet maintenance, customer freight billing, operating expenses, and transport profitability.
+A complete, enterprise-grade Transport Management System web application built for **Shree Satguru Transport** to manage daily operations: incoming goods, godown storage, loading/unloading, vehicle dispatch planning, delivery tracking with Proof of Delivery (POD), drivers, labourers, attendance, advances, salary settlements, fleet maintenance, daily KM & fuel tracking, customer payments, operating expenses, and transport profitability.
 
 ---
 
@@ -36,9 +36,11 @@ A complete, enterprise-grade Transport Management System web application built f
   - Mandatory document expiry alerts (PUC, Fitness certificates, Driver licences)
 
 ### 📦 2. Goods & Invoices Management (`/goods`)
-- Inward goods registration against commercial invoice and challan numbers
-- Cargo details: package counts, weight in KG, volume, product category, handling instructions
-- Priority levels: Normal, High, Urgent
+- Two entry types in one form:
+  - **SALES** (bulk order for a receiver company): Party Name, Location, Model Number, Quantity, Invoice Number
+  - **ARA** (exchange / return from an individual person): Party Name, Mobile Number, Model Number, Location
+- The party is saved as a customer labelled SALES or ARA
+- Filter by entry type; search by party, mobile, model or invoice
 - Verification lifecycle: Expected → Received → Verification Pending → Available for Dispatch → Reserved → Dispatched → Delivered
 - CSV export for cargo manifest
 
@@ -50,6 +52,8 @@ A complete, enterprise-grade Transport Management System web application built f
 - Aging days calculation to prevent godown stock stagnation
 
 ### 🚜 4. Loading & Unloading Management (`/loading-unloading`)
+- New Operation form: type, date, vehicle, driver, warehouse, dispatch, consignments and labour crew
+- Start → Mark Done records counted and damaged quantity per consignment; shortages / excess are flagged
 - Operation scheduling for truck loading at godowns and unloading at destinations
 - Linkage to vehicle registration, driver, and assigned labour teams
 - Loading slip generation and authorized verification checks
@@ -68,6 +72,17 @@ A complete, enterprise-grade Transport Management System web application built f
 - Exception handling: Failed Delivery with recorded reasons & instant rescheduling
 - Proof of Delivery (POD) modal capturing receiver name, phone, inspection remarks, and signed challan photo
 
+### ⛽ 6a. Fuel & KM Log (`/fuel-tracking`, Admin / Owner)
+- One entry per truck per day: opening KM, closing KM (can be added later the same day), diesel litres, fuel amount
+- Distance is calculated automatically (closing − opening); closing must not be lower than opening
+- Odometer photo required for each reading (private `odometer-photos` storage bucket)
+- Fuel amount is posted automatically to Expenses (Diesel & Fuel) and to `fuel_logs`; the truck odometer is updated
+- Daily / weekly / monthly views and truck-wise mileage (km/L, cost per km), plus CSV reports on the Reports page
+
+### 👤 6b. Customers (`/customers`)
+- ARA customers and SALES receiver companies kept together, labelled by type
+- Party / Customer Name, Mobile Number, Model Number, Location
+
 ### 👥 7. Driver, Labour & Staff Management (`/drivers`, `/staff`)
 - Driver profiles with commercial HMV/LMV licence numbers and document expiry reminders
 - Flexible payment configurations: Fixed monthly salary, daily wage, or trip-based rate
@@ -81,6 +96,9 @@ A complete, enterprise-grade Transport Management System web application built f
 - Route and vehicle assignment notes
 
 ### 💰 9. Staff Advances & Salary Settlements (`/staff/advances`, `/staff/payroll`)
+- **Monthly payroll workflow:** create a month → Generate (from attendance, wages and completed trips; outstanding advances deducted) → Adjust deductions in review → Approve (advances recovered) → Settle each salary. Salaries can only be paid once the period is approved.
+  - Monthly salary: full salary less one day per Absent/Leave day and half a day per Half Day (unmarked days are paid)
+  - Daily wage: rate × (Present + ½ × Half Day); Trip-based: rate × completed trips in the month
 - **Advance Register**:
   - Records cash, UPI, or bank transfer advances
   - Strict tracking: Advance Issued, Advance Applied to Payroll, and Remaining Unapplied Balance
@@ -91,15 +109,9 @@ A complete, enterprise-grade Transport Management System web application built f
   - Partial payment settlements with outstanding payable tracking
   - Print-ready payroll sheets
 
-### 🧾 10. Customer Billing & Invoices (`/billing`)
-- Monthly freight invoicing for client corporations
-- Configurable service rate cards (per trip, per delivery, distance-based, monthly contracts)
-- Automatic GST (18%) and TDS (2%) tax calculations
-- Print-friendly freight tax invoice format
-- Invoice statuses: Draft, Approved, Issued, Partially Paid, Paid
-
 ### 💳 11. Customer Payments & Expense Management (`/payments`, `/expenses`)
-- Inward payment recording (NEFT, RTGS, Cheque, UPI) with specific invoice allocation
+- Inward payment recording (NEFT, RTGS, Cheque, UPI) against an existing open invoice, or as a direct receipt from a customer
+- (The Customer Billing and Companies modules were removed; existing invoice and company records are kept and still feed payments, dashboard and financial reports.)
 - Operating expense ledger covering diesel logs, highway FASTag tolls, vehicle garage repairs, spare parts, and godown lease rent
 
 ### 📊 12. Reports & Audits (`/reports`, `/admin/audit-logs`)
@@ -124,7 +136,12 @@ All SQL migration scripts are located in `supabase/migrations/`:
 | `00008_loading_unloading.sql` | `loading_unloading_operations`, `loading_unloading_items`, `loading_unloading_staff` |
 | `00009_finance.sql` | `invoices`, `invoice_items`, `payments`, `payment_allocations`, `expenses` |
 | `00010_rls_policies.sql` | Row Level Security (RLS) policies for all tables across the 7 user roles |
-| `seed.sql` | Seed script with demo companies, vehicles, drivers, godowns, and sample consignments |
+| `00011_security_hardening.sql` | Active-user checks, pinned search paths, atomic invoice payment trigger |
+| `00012_goods_entry_types_fuel_km.sql` | SALES/ARA goods entry columns, customer type label, `vehicle_km_logs`, `odometer-photos` storage bucket |
+| `00014_operations_payroll.sql` | Loading/unloading create + complete functions, monthly payroll (generate, adjust, approve, cancel), settle-only-when-approved rule |
+| `00013_production_hardening.sql` | Role-accurate read policies, salary privacy, atomic dispatch workflow (plan/start/complete/cancel), delivery outcome trigger, driver-vehicle sync, KM trigger fixes |
+| `seed.sql` | **Development/testing only** — demo companies, vehicles, drivers, godowns and consignments. Never run in production. |
+| `remove_demo_data.sql` | One-time cleanup that removes the demo rows from a database going live (keeps anything real data depends on) |
 
 ---
 
@@ -153,8 +170,9 @@ NEXT_PUBLIC_DEFAULT_LOCALE="en-IN"
 
 ### Step 3: Run Database Migrations
 In the Supabase Dashboard, navigate to the **SQL Editor**, and execute the migration files in numerical order:
-1. `00001_initial_schema.sql` through `00010_rls_policies.sql`
-2. Run `seed.sql` to populate initial demo data.
+1. `00001_initial_schema.sql` through `00014_operations_payroll.sql` (or run `supabase/APPLY_PENDING_UPDATES.sql` once to apply 00011–00014)
+2. **Production:** do not run `seed.sql`. If demo data was loaded earlier, run `supabase/remove_demo_data.sql` once (after a backup).
+   **Development only:** run `seed.sql` to explore the app with sample data.
 
 ### Step 4: Create the First Super Admin
 Run this query in the Supabase SQL Editor to elevate a registered user to Super Admin:

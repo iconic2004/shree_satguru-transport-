@@ -48,6 +48,7 @@ import { toast } from '@/lib/hooks/use-toast'
 import { getErrorMessage } from '@/lib/utils/errors'
 import { todayIST, addDays } from '@/lib/utils/validation'
 import { roundMoney, sumBy } from '@/lib/utils/finance'
+import { countRows, fetchAll, istDayStart } from '@/lib/supabase/fetch-all'
 import { istDate, weeklyDeliveryPerformance, successRate, monthlyProfitability, expiringDocuments, type ExpiringDoc } from '@/lib/dashboard-metrics'
 
 const IN_GODOWN = ['received', 'verification_pending', 'available', 'reserved', 'partially_dispatched', 'damaged', 'on_hold']
@@ -113,44 +114,55 @@ export default function DashboardPage() {
         const today = todayIST()
         const monthStart = `${today.slice(0, 7)}-01`
         const sixMonthsAgo = addDays(monthStart, -186)
-        const empty = Promise.resolve({ data: [] as any[], error: null })
 
+        const weekAgo = addDays(today, -7)
+        // Counts are exact server-side counts and lists are paged, so nothing
+        // is silently cut off at the API's 1000-row limit.
+        const count = (table: string, filter: (q: any) => any) =>
+          countRows(() => filter((supabase.from(table as any) as any).select('id', { count: 'exact', head: true })))
         const [
-          goodsRes,
+          goodsReceivedToday,
+          goodsAwaitingVerification,
+          goodsAvailableDispatch,
+          goodsInWarehouse,
+          openDeliveries,
           recentGoodsRes,
           dispatchesRes,
           vehiclesRes,
           driversRes,
-          deliveriesRes,
+          deliveries,
           staffAttRes,
           driverAttRes,
-          invoicesRes,
-          expensesRes,
-          advancesRes,
+          invoices,
+          expenses,
+          advances,
         ] = await Promise.all([
-          supabase.from('goods_receipts').select('status, created_at'),
-          supabase.from('goods_receipts').select('id, invoice_number, product_name, status, delivery_city, created_at, companies(name)').order('created_at', { ascending: false }).limit(5),
-          supabase.from('dispatches').select('id, dispatch_number, dispatch_date, status, planned_distance_km, vehicles(registration_number), drivers(full_name), dispatch_stops(id)').order('created_at', { ascending: false }).limit(20),
+          count('goods_receipts', q => q.gte('created_at', istDayStart(today))),
+          count('goods_receipts', q => q.eq('status', 'verification_pending')),
+          count('goods_receipts', q => q.eq('status', 'available')),
+          count('goods_receipts', q => q.in('status', IN_GODOWN)),
+          count('deliveries', q => q.in('status', OPEN_DELIVERY)),
+          supabase.from('goods_receipts').select('id, invoice_number, product_name, status, delivery_city, created_at, entry_type, party_name, companies(name)').order('created_at', { ascending: false }).limit(5),
+          // Today's trips plus any still on the road, however old
+          supabase.from('dispatches').select('id, dispatch_number, dispatch_date, status, planned_distance_km, vehicles(registration_number), drivers(full_name), dispatch_stops(id)')
+            .or(`dispatch_date.eq.${today},status.in.(in_transit,loading)`)
+            .order('created_at', { ascending: false }).limit(5),
           supabase.from('vehicles').select('registration_number, status, insurance_expiry, fitness_expiry, permit_expiry, puc_expiry'),
           supabase.from('drivers').select('full_name, licence_expiry').eq('employment_status', 'active'),
-          supabase.from('deliveries').select('status, updated_at'),
+          fetchAll(() => supabase.from('deliveries').select('id, status, updated_at').gte('updated_at', istDayStart(weekAgo))),
           supabase.from('staff_attendance').select('status').eq('attendance_date', today),
           supabase.from('driver_attendance').select('status').eq('attendance_date', today),
-          showFinance ? supabase.from('invoices').select('invoice_date, subtotal, outstanding_amount, status').gte('invoice_date', sixMonthsAgo) : empty,
-          showFinance ? supabase.from('expenses').select('expense_date, amount').gte('expense_date', sixMonthsAgo) : empty,
-          showFinance ? supabase.from('staff_advances').select('amount').gte('advance_date', monthStart) : empty,
+          showFinance ? fetchAll(() => supabase.from('invoices').select('id, invoice_date, subtotal, outstanding_amount, status').gte('invoice_date', sixMonthsAgo)) : Promise.resolve([]),
+          showFinance ? fetchAll(() => supabase.from('expenses').select('id, expense_date, amount').gte('expense_date', sixMonthsAgo)) : Promise.resolve([]),
+          showFinance ? fetchAll(() => supabase.from('staff_advances').select('id, amount').gte('advance_date', monthStart).eq('approval_status', 'approved')) : Promise.resolve([]),
         ])
 
-        const firstError = [goodsRes, dispatchesRes, deliveriesRes].find(r => r.error)?.error
+        const firstError = [dispatchesRes, vehiclesRes].find(r => r.error)?.error
         if (firstError) throw firstError
 
-        const goods = (goodsRes.data as any[]) || []
-        const deliveries = (deliveriesRes.data as any[]) || []
         const vehicles = (vehiclesRes.data as any[]) || []
         const dispatches = (dispatchesRes.data as any[]) || []
         const attendance = [...((staffAttRes.data as any[]) || []), ...((driverAttRes.data as any[]) || [])]
-        const invoices = (invoicesRes.data as any[]) || []
-        const expenses = (expensesRes.data as any[]) || []
 
         // Finance KPIs: this month only; revenue excludes GST.
         const monthInvoices = invoices.filter(i => i.invoice_date >= monthStart && i.status !== 'cancelled' && i.status !== 'credited')
@@ -162,13 +174,13 @@ export default function DashboardPage() {
 
         if (cancelled) return
         setMetrics({
-          goodsReceivedToday: goods.filter(g => istDate(g.created_at) === today).length,
-          goodsAwaitingVerification: goods.filter(g => g.status === 'verification_pending').length,
-          goodsAvailableDispatch: goods.filter(g => g.status === 'available').length,
-          goodsInWarehouse: goods.filter(g => IN_GODOWN.includes(g.status)).length,
+          goodsReceivedToday,
+          goodsAwaitingVerification,
+          goodsAvailableDispatch,
+          goodsInWarehouse,
           deliveriesScheduled: deliveriesToday.length,
           completedDeliveries: deliveriesToday.filter(d => d.status === 'delivered').length,
-          pendingDeliveries: deliveries.filter(d => OPEN_DELIVERY.includes(d.status)).length,
+          pendingDeliveries: openDeliveries,
           failedDeliveries: deliveriesToday.filter(d => d.status === 'failed').length,
           trucksOnRoad: vehicles.filter(v => v.status === 'on_trip').length,
           fleetSize: vehicles.filter(v => v.status !== 'inactive').length,
@@ -178,13 +190,11 @@ export default function DashboardPage() {
           totalExpensesMonth: expensesMonth,
           estimatedProfit: roundMoney(revenueMonth - expensesMonth),
           customerOutstanding: outstanding,
-          advancesThisMonth: sumBy((advancesRes.data as any[]) || [], a => a.amount),
+          advancesThisMonth: sumBy(advances as any[], a => a.amount),
         })
 
-        setRecentArrivals(((recentGoodsRes.data as any[]) || []).map(g => ({ ...g, consignor: g.companies?.name })))
+        setRecentArrivals(((recentGoodsRes.data as any[]) || []).map(g => ({ ...g, consignor: g.party_name || g.companies?.name })))
         setRecentDispatches(dispatches
-          .filter(d => d.dispatch_date === today || d.status === 'in_transit' || d.status === 'loading')
-          .slice(0, 5)
           .map(d => ({
             ...d,
             vehicle_reg: d.vehicles?.registration_number,
@@ -196,7 +206,7 @@ export default function DashboardPage() {
         setPerformanceData(weeklyDeliveryPerformance(deliveries, today))
         setRevenueExpenseData(monthlyProfitability(invoices, expenses, today))
       } catch (err) {
-        console.error('Failed to load dashboard metrics:', err)
+        console.warn('Failed to load dashboard metrics:', err)
         if (!cancelled) toast({ title: 'Could not load dashboard', description: getErrorMessage(err), variant: 'error' })
       } finally {
         if (!cancelled) setLoading(false)
@@ -434,7 +444,7 @@ export default function DashboardPage() {
             {recentArrivals.map((item) => (
               <div key={item.id} className="p-3.5 hover:bg-slate-50 transition-colors">
                 <div className="flex items-center justify-between mb-1">
-                  <span className="text-xs font-bold text-navy-900">{item.invoice_number}</span>
+                  <span className="text-xs font-bold text-navy-900">{item.invoice_number || (item.entry_type === 'ara' ? 'ARA entry' : '-')}</span>
                   <StatusBadge
                     status={item.status}
                     colors={{

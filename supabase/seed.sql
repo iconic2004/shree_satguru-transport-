@@ -1,6 +1,8 @@
 -- ============================================================================
 -- Seed Data for Shree Satguru Transport Management System
--- NOTE: Demo data for testing and development only
+-- NOTE: Demo data for testing and development only.
+-- !!! NEVER RUN THIS ON THE PRODUCTION DATABASE. To remove it from a database
+-- !!! that is going live, run supabase/remove_demo_data.sql.
 -- ============================================================================
 
 -- 1. Warehouses

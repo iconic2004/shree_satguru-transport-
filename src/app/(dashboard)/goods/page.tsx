@@ -15,41 +15,58 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
 import { toast } from '@/lib/hooks/use-toast'
 import { getErrorMessage } from '@/lib/utils/errors'
 import { parseAmount, todayIST } from '@/lib/utils/validation'
 import { toCsv, downloadCsv } from '@/lib/utils/csv'
 import { useUser } from '@/lib/hooks/use-user'
-import { formatCurrency, formatDate, formatNumber } from '@/lib/utils/formatting'
+import { isValidMobile } from '@/lib/utils/phone'
+import { formatDate, formatNumber } from '@/lib/utils/formatting'
 import { ColumnDef } from '@tanstack/react-table'
-import { Package, Plus, Download, Filter, CheckCircle2, AlertCircle, Loader2 } from 'lucide-react'
+import { Plus, Download, Loader2, Pencil, Trash2 } from 'lucide-react'
+import { ConfirmDialog } from '@/components/shared/confirm-dialog'
+
+type EntryType = 'sales' | 'ara'
+
+/** Entries still in the godown can be edited or deleted (the API enforces the same rule). */
+const EDITABLE_STATUSES = ['expected', 'received', 'verification_pending', 'available']
+
+const ENTRY_LABELS: Record<EntryType, string> = {
+  sales: 'SALES',
+  ara: 'ARA',
+}
+
+
+const EMPTY_FORM = {
+  party_name: '',
+  location: '',
+  model_number: '',
+  quantity: '',
+  invoice_number: '',
+  mobile_number: '',
+}
+
+function EntryTypeBadge({ type }: { type: string | null | undefined }) {
+  const t: EntryType = type === 'ara' ? 'ara' : 'sales'
+  return (
+    <span
+      className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
+        t === 'ara' ? 'bg-purple-100 text-purple-800' : 'bg-blue-100 text-blue-800'
+      }`}
+    >
+      {ENTRY_LABELS[t]}
+    </span>
+  )
+}
 
 export default function GoodsPage() {
   const [goods, setGoods] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [isCreateOpen, setIsCreateOpen] = useState(false)
-  const [formData, setFormData] = useState({
-    invoice_number: '',
-    challan_number: '',
-    consignor_name: '',
-    consignee_name: '',
-    product_category: 'FMCG',
-    product_name: '',
-    quantity: '',
-    unit: 'cartons',
-    weight_kg: '',
-    delivery_city: '',
-    priority: 'normal',
-    handling_instructions: '',
-  })
+  const [entryType, setEntryType] = useState<EntryType>('sales')
+  const [typeFilter, setTypeFilter] = useState<'all' | EntryType>('all')
+  const [formData, setFormData] = useState(EMPTY_FORM)
 
   const loadGoods = async () => {
     try {
@@ -61,7 +78,7 @@ export default function GoodsPage() {
       }
       setGoods(json.data)
     } catch (err) {
-      console.error('loadGoods error:', err)
+      console.warn('loadGoods error:', err)
       setGoods([])
       toast({ title: 'Could not load goods register', description: getErrorMessage(err), variant: 'error' })
     } finally {
@@ -76,83 +93,81 @@ export default function GoodsPage() {
   const handleCreateGoods = async (e?: React.FormEvent) => {
     if (e && e.preventDefault) e.preventDefault()
 
-    const quantity = parseAmount(formData.quantity)
-    const weight = parseAmount(formData.weight_kg)
-    if (!formData.invoice_number.trim() || !formData.product_name.trim() || !formData.delivery_city.trim()) {
+    const party = formData.party_name.trim()
+    const location = formData.location.trim()
+    const model = formData.model_number.trim()
+    if (!party || !location || !model) {
       toast({
         title: 'Validation Missing',
-        description: 'Invoice number, product name and destination city are required.',
+        description: 'Party name, location and model number are required.',
         variant: 'error',
       })
       return
     }
-    if (Number.isNaN(quantity) || quantity <= 0) {
-      toast({ title: 'Invalid quantity', description: 'Quantity must be greater than 0.', variant: 'error' })
-      return
-    }
-    if (Number.isNaN(weight) || weight < 0) {
-      toast({ title: 'Invalid weight', description: 'Weight must be 0 or more.', variant: 'error' })
-      return
+
+    let payload: Record<string, unknown>
+    if (entryType === 'sales') {
+      const quantity = parseAmount(formData.quantity)
+      if (!formData.invoice_number.trim()) {
+        toast({ title: 'Invoice number is required', variant: 'error' })
+        return
+      }
+      if (Number.isNaN(quantity) || quantity <= 0) {
+        toast({ title: 'Invalid quantity', description: 'Quantity must be greater than 0.', variant: 'error' })
+        return
+      }
+      payload = {
+        entry_type: 'sales',
+        party_name: party,
+        location,
+        model_number: model,
+        quantity,
+        invoice_number: formData.invoice_number.trim(),
+      }
+    } else {
+      const mobile = formData.mobile_number.trim()
+      if (!isValidMobile(mobile)) {
+        toast({ title: 'Invalid mobile number', description: 'Enter a valid mobile number.', variant: 'error' })
+        return
+      }
+      payload = {
+        entry_type: 'ara',
+        party_name: party,
+        mobile_number: mobile,
+        model_number: model,
+        location,
+      }
     }
 
     setIsSubmitting(true)
-
-    const payload = {
-      invoice_number: formData.invoice_number.trim(),
-      challan_number: formData.challan_number.trim() || null,
-      consignor_name: formData.consignor_name.trim() || 'General Consignor',
-      consignee_name: formData.consignee_name.trim() || null,
-      product_name: formData.product_name.trim(),
-      product_category: formData.product_category.trim() || 'General Cargo',
-      quantity,
-      unit: formData.unit.trim() || 'cartons',
-      weight_kg: weight,
-      delivery_city: formData.delivery_city.trim(),
-      priority: formData.priority || 'normal',
-      handling_instructions: formData.handling_instructions.trim() || null,
-    }
-
     try {
       const res = await fetch('/api/goods', {
-        method: 'POST',
+        method: editingId ? 'PATCH' : 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
+        body: JSON.stringify(editingId ? { ...payload, id: editingId } : payload),
       })
       const json = await res.json().catch(() => null)
       if (!res.ok || !json?.success || !json.data) {
         throw new Error(json?.error || `Request failed (${res.status})`)
       }
 
-      setGoods((prev) => [json.data, ...prev])
+      setGoods((prev) => (editingId ? prev.map(g => (g.id === editingId ? json.data : g)) : [json.data, ...prev]))
 
       toast({
-        title: 'Goods Receipt Created',
-        description: `Invoice ${payload.invoice_number} registered successfully.`,
+        title: editingId ? 'Goods Entry Updated' : `${ENTRY_LABELS[entryType]} Entry Saved`,
+        description: `${party} — ${model} ${editingId ? 'updated' : 'registered'} successfully.`,
         variant: 'success',
       })
 
-      // Reset form and close dialog
-      setFormData({
-        invoice_number: '',
-        challan_number: '',
-        consignor_name: '',
-        consignee_name: '',
-        product_category: 'FMCG',
-        product_name: '',
-        quantity: '',
-        unit: 'cartons',
-        weight_kg: '',
-        delivery_city: '',
-        priority: 'normal',
-        handling_instructions: '',
-      })
+      setFormData(EMPTY_FORM)
+      setEditingId(null)
       setIsCreateOpen(false)
     } catch (err) {
-      console.error('handleCreateGoods error:', err)
+      console.warn('handleCreateGoods error:', err)
       // Keep the dialog open so the user can correct and retry without retyping.
       toast({
-        title: 'Goods receipt NOT saved',
-        description: getErrorMessage(err, 'Failed to save goods receipt'),
+        title: 'Goods entry NOT saved',
+        description: getErrorMessage(err, 'Failed to save goods entry'),
         variant: 'error',
       })
     } finally {
@@ -162,67 +177,105 @@ export default function GoodsPage() {
 
   const { can } = useUser()
   const canManage = can('MANAGE_GOODS')
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const [deleteTarget, setDeleteTarget] = useState<any | null>(null)
+  const [deleting, setDeleting] = useState(false)
+
+  const openCreate = () => {
+    setEditingId(null)
+    setFormData(EMPTY_FORM)
+    setEntryType('sales')
+    setIsCreateOpen(true)
+  }
+
+  const openEdit = (g: any) => {
+    setEditingId(g.id)
+    setEntryType(g.entry_type === 'ara' ? 'ara' : 'sales')
+    setFormData({
+      party_name: g.party_name && g.party_name !== '-' ? g.party_name : '',
+      location: g.delivery_city || '',
+      model_number: g.model_number || '',
+      quantity: g.quantity != null ? String(g.quantity) : '',
+      invoice_number: g.invoice_number || '',
+      mobile_number: g.contact_number || '',
+    })
+    setIsCreateOpen(true)
+  }
+
+  const handleDelete = async () => {
+    if (!deleteTarget || deleting) return
+    setDeleting(true)
+    try {
+      const res = await fetch(`/api/goods?id=${encodeURIComponent(deleteTarget.id)}`, { method: 'DELETE' })
+      const json = await res.json().catch(() => null)
+      if (!res.ok || !json?.success) throw new Error(json?.error || `Request failed (${res.status})`)
+      setGoods(prev => prev.filter(g => g.id !== deleteTarget.id))
+      toast({ title: 'Goods entry deleted', variant: 'success' })
+      setDeleteTarget(null)
+    } catch (err) {
+      toast({ title: 'Could not delete entry', description: getErrorMessage(err), variant: 'error' })
+    } finally {
+      setDeleting(false)
+    }
+  }
+
+  const visibleGoods = goods
+    .filter(g => typeFilter === 'all' || (g.entry_type || 'sales') === typeFilter)
+    .map(g => ({
+      ...g,
+      // One searchable text across party, mobile, model and invoice.
+      search_text: [g.party_name, g.contact_number, g.model_number, g.invoice_number].filter(Boolean).join(' '),
+    }))
 
   const columns: ColumnDef<any>[] = [
     {
-      accessorKey: 'invoice_number',
-      header: 'Invoice & Challan',
+      accessorKey: 'search_text',
+      header: 'Party Name',
       cell: ({ row }) => (
         <div>
-          <span className="font-bold text-navy-950 block">{row.original.invoice_number}</span>
-          <span className="text-[11px] text-gray-500">Challan: {row.original.challan_number || '-'}</span>
+          <span className="font-bold text-navy-950 block">{row.original.party_name || '-'}</span>
+          {row.original.entry_type === 'ara' && (
+            <span className="text-[11px] text-gray-500">Mobile: {row.original.contact_number || '-'}</span>
+          )}
         </div>
       ),
     },
     {
-      accessorKey: 'product_name',
-      header: 'Product & Cargo',
+      accessorKey: 'entry_type',
+      header: 'Type',
+      cell: ({ row }) => <EntryTypeBadge type={row.original.entry_type} />,
+    },
+    {
+      accessorKey: 'model_number',
+      header: 'Model Number',
       cell: ({ row }) => (
-        <div>
-          <span className="font-semibold text-gray-900 block">{row.original.product_name}</span>
-          <span className="text-[11px] text-gray-500">
-            {formatNumber(row.original.quantity)} {row.original.unit || 'units'} • {formatNumber(row.original.weight_kg)} kg
-          </span>
-        </div>
+        <span className="font-semibold text-gray-900">{row.original.model_number || '-'}</span>
       ),
     },
     {
-      accessorKey: 'consignor_name',
-      header: 'Consignor / Client',
+      accessorKey: 'quantity',
+      header: 'Quantity',
       cell: ({ row }) => (
         <span className="text-xs font-medium text-gray-700">
-          {row.original.consignor_name || 'Direct Consignor'}
+          {row.original.entry_type === 'ara' ? '-' : `${formatNumber(row.original.quantity)} ${row.original.unit || ''}`}
         </span>
       ),
     },
     {
+      accessorKey: 'invoice_number',
+      header: 'Invoice Number',
+      cell: ({ row }) => (
+        <span className="text-xs font-medium text-gray-700">{row.original.invoice_number || '-'}</span>
+      ),
+    },
+    {
       accessorKey: 'delivery_city',
-      header: 'Destination',
+      header: 'Location',
       cell: ({ row }) => (
         <span className="text-xs font-semibold text-navy-900">
           {row.original.delivery_city || '-'}
         </span>
       ),
-    },
-    {
-      accessorKey: 'priority',
-      header: 'Priority',
-      cell: ({ row }) => {
-        const p = row.original.priority || 'normal'
-        return (
-          <span
-            className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
-              p === 'urgent'
-                ? 'bg-rose-100 text-rose-800'
-                : p === 'high'
-                ? 'bg-orange-100 text-orange-800'
-                : 'bg-gray-100 text-gray-700'
-            }`}
-          >
-            {p}
-          </span>
-        )
-      },
     },
     {
       accessorKey: 'status',
@@ -247,13 +300,33 @@ export default function GoodsPage() {
         <span className="text-xs text-gray-500">{formatDate(row.original.created_at)}</span>
       ),
     },
+    {
+      id: 'actions',
+      header: '',
+      cell: ({ row }) =>
+        canManage && EDITABLE_STATUSES.includes(row.original.status) ? (
+          <div className="flex items-center gap-1 justify-end">
+            <Button variant="ghost" size="sm" className="h-7 px-2" onClick={() => openEdit(row.original)} aria-label={`Edit ${row.original.party_name}`}>
+              <Pencil className="w-3.5 h-3.5" />
+            </Button>
+            <Button variant="ghost" size="sm" className="h-7 px-2 text-red-600" onClick={() => setDeleteTarget(row.original)} aria-label={`Delete ${row.original.party_name}`}>
+              <Trash2 className="w-3.5 h-3.5" />
+            </Button>
+          </div>
+        ) : null,
+    },
   ]
+
+  const field = (key: keyof typeof EMPTY_FORM) => ({
+    value: formData[key],
+    onChange: (e: React.ChangeEvent<HTMLInputElement>) => setFormData({ ...formData, [key]: e.target.value }),
+  })
 
   return (
     <div className="space-y-6">
       <PageHeader
         title="Goods & Invoices Register"
-        description="Record incoming goods receipts, challan verification, packaging quantities and delivery destinations"
+        description="Record SALES (bulk orders for receiver companies) and ARA (exchange / return from individuals) goods entries"
         actions={
           <div className="flex items-center gap-2">
             <Button
@@ -263,10 +336,12 @@ export default function GoodsPage() {
               disabled={goods.length === 0}
               onClick={() => {
                 const csv = toCsv(
-                  ['Invoice', 'Challan', 'Consignor', 'Consignee', 'Product', 'Quantity', 'Unit', 'Weight (kg)', 'City', 'Priority', 'Status', 'Received'],
-                  goods.map(g => [
-                    g.invoice_number, g.challan_number, g.consignor_name, g.consignee_name, g.product_name,
-                    Number(g.quantity), g.unit, Number(g.weight_kg), g.delivery_city, g.priority, g.status, formatDate(g.created_at),
+                  ['Type', 'Party Name', 'Mobile Number', 'Model Number', 'Quantity', 'Invoice Number', 'Location', 'Status', 'Received'],
+                  visibleGoods.map(g => [
+                    g.entry_type === 'ara' ? 'ARA' : 'SALES',
+                    g.party_name, g.contact_number, g.model_number,
+                    g.entry_type === 'ara' ? null : Number(g.quantity),
+                    g.invoice_number, g.delivery_city, g.status, formatDate(g.created_at),
                   ])
                 )
                 downloadCsv(`goods_register_${todayIST()}.csv`, csv)
@@ -278,9 +353,9 @@ export default function GoodsPage() {
             <Button
               size="sm"
               className="bg-navy-900 hover:bg-navy-950 text-white font-semibold text-xs"
-              onClick={() => setIsCreateOpen(true)}
+              onClick={openCreate}
               disabled={!canManage}
-              title={canManage ? undefined : 'You do not have permission to add goods receipts'}
+              title={canManage ? undefined : 'You do not have permission to add goods entries'}
             >
               <Plus className="w-4 h-4 mr-1.5" />
               New Goods Entry
@@ -289,152 +364,123 @@ export default function GoodsPage() {
         }
       />
 
+      <div className="flex items-center gap-2" role="group" aria-label="Filter by entry type">
+        {(['all', 'sales', 'ara'] as const).map(t => (
+          <Button
+            key={t}
+            type="button"
+            size="sm"
+            variant={typeFilter === t ? 'default' : 'outline'}
+            className={`text-xs ${typeFilter === t ? '' : 'border-gray-300'}`}
+            aria-pressed={typeFilter === t}
+            onClick={() => setTypeFilter(t)}
+          >
+            {t === 'all' ? 'All Entries' : ENTRY_LABELS[t]}
+          </Button>
+        ))}
+      </div>
+
       <DataTable
         columns={columns}
-        data={goods}
+        data={visibleGoods}
         loading={loading}
-        searchColumn="invoice_number"
-        searchPlaceholder="Search by invoice number or challan..."
-        emptyTitle="No goods receipts recorded"
-        emptyDescription="Incoming consignments and warehouse arrivals will show up here."
+        searchColumn="search_text"
+        searchPlaceholder="Search party, mobile, model or invoice..."
+        emptyTitle="No goods entries recorded"
+        emptyDescription="SALES and ARA goods entries will show up here."
       />
 
-      {/* New Goods Receipt Modal */}
-      <Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
+      {/* New Goods Entry Modal */}
+      <Dialog
+        open={isCreateOpen}
+        onOpenChange={(open) => {
+          if (isSubmitting) return
+          setIsCreateOpen(open)
+          if (!open) setEditingId(null)
+        }}
+      >
         <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
           <DialogHeader>
-            <DialogTitle className="text-lg font-bold text-navy-950">Record New Goods Receipt</DialogTitle>
+            <DialogTitle className="text-lg font-bold text-navy-950">{editingId ? 'Edit Goods Entry' : 'Record New Goods Entry'}</DialogTitle>
             <DialogDescription className="text-xs text-gray-500">
-              Enter invoice, client and product cargo details to create godown inventory record.
+              SALES: bulk order for a receiver company. ARA: exchange / return from an individual person.
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={handleCreateGoods} className="space-y-4 pt-2">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1">
-                <Label className="text-xs font-semibold">Invoice Number *</Label>
-                <Input
-                  required
-                  placeholder="e.g. INV-2026-0901"
-                  value={formData.invoice_number}
-                  onChange={(e) => setFormData({ ...formData, invoice_number: e.target.value })}
-                />
-              </div>
-              <div className="space-y-1">
-                <Label className="text-xs font-semibold">Challan Number</Label>
-                <Input
-                  placeholder="e.g. CH-6012"
-                  value={formData.challan_number}
-                  onChange={(e) => setFormData({ ...formData, challan_number: e.target.value })}
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1">
-                <Label className="text-xs font-semibold">Consignor (Sender Company)</Label>
-                <Input
-                  placeholder="e.g. Consignor Enterprise"
-                  value={formData.consignor_name}
-                  onChange={(e) => setFormData({ ...formData, consignor_name: e.target.value })}
-                />
-              </div>
-              <div className="space-y-1">
-                <Label className="text-xs font-semibold">Consignee (Customer / Receiver)</Label>
-                <Input
-                  placeholder="e.g. Reliance DC Bhiwandi"
-                  value={formData.consignee_name}
-                  onChange={(e) => setFormData({ ...formData, consignee_name: e.target.value })}
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div className="sm:col-span-2 space-y-1">
-                <Label className="text-xs font-semibold">Product Name & Description *</Label>
-                <Input
-                  required
-                  placeholder="e.g. Packaged Consumer Goods"
-                  value={formData.product_name}
-                  onChange={(e) => setFormData({ ...formData, product_name: e.target.value })}
-                />
-              </div>
-              <div className="space-y-1">
-                <Label className="text-xs font-semibold">Category</Label>
-                <Input
-                  placeholder="e.g. Beverages"
-                  value={formData.product_category}
-                  onChange={(e) => setFormData({ ...formData, product_category: e.target.value })}
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div className="space-y-1">
-                <Label className="text-xs font-semibold">Quantity *</Label>
-                <Input
-                  required
-                  type="number"
-                  placeholder="450"
-                  value={formData.quantity}
-                  onChange={(e) => setFormData({ ...formData, quantity: e.target.value })}
-                />
-              </div>
-              <div className="space-y-1">
-                <Label className="text-xs font-semibold">Unit</Label>
-                <Input
-                  placeholder="cartons / bags / boxes"
-                  value={formData.unit}
-                  onChange={(e) => setFormData({ ...formData, unit: e.target.value })}
-                />
-              </div>
-              <div className="space-y-1">
-                <Label className="text-xs font-semibold">Weight in KG *</Label>
-                <Input
-                  required
-                  type="number"
-                  placeholder="4950"
-                  value={formData.weight_kg}
-                  onChange={(e) => setFormData({ ...formData, weight_kg: e.target.value })}
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div className="space-y-1">
-                <Label className="text-xs font-semibold">Destination City *</Label>
-                <Input
-                  required
-                  placeholder="e.g. Bhiwandi / Pune"
-                  value={formData.delivery_city}
-                  onChange={(e) => setFormData({ ...formData, delivery_city: e.target.value })}
-                />
-              </div>
-              <div className="space-y-1">
-                <Label className="text-xs font-semibold">Priority</Label>
-                <Select
-                  value={formData.priority}
-                  onValueChange={(val) => setFormData({ ...formData, priority: val })}
-                >
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="normal">Normal</SelectItem>
-                    <SelectItem value="high">High</SelectItem>
-                    <SelectItem value="urgent">Urgent</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-            </div>
-
             <div className="space-y-1">
-              <Label className="text-xs font-semibold">Handling Instructions</Label>
-              <Input
-                placeholder="e.g. Keep dry, stack max 5 high, fragile cargo"
-                value={formData.handling_instructions}
-                onChange={(e) => setFormData({ ...formData, handling_instructions: e.target.value })}
-              />
+              <Label className="text-xs font-semibold">Entry Type *</Label>
+              <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Entry type">
+                {(['sales', 'ara'] as const).map(t => (
+                  <button
+                    key={t}
+                    type="button"
+                    role="radio"
+                    aria-checked={entryType === t}
+                    onClick={() => setEntryType(t)}
+                    className={`rounded-lg border px-3 py-2 text-left transition-colors ${
+                      entryType === t ? 'border-navy-900 bg-navy-50 ring-1 ring-navy-900' : 'border-gray-200 hover:bg-gray-50'
+                    }`}
+                  >
+                    <span className="block text-sm font-bold text-navy-950">{ENTRY_LABELS[t]}</span>
+                    <span className="block text-[11px] text-gray-500">
+                      {t === 'sales' ? 'Bulk order — receiver company' : 'Exchange / return — individual person'}
+                    </span>
+                  </button>
+                ))}
+              </div>
             </div>
+
+            {entryType === 'sales' ? (
+              <>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <Label htmlFor="g-party" className="text-xs font-semibold">Party Name (Receiver Company) *</Label>
+                    <Input id="g-party" required placeholder="e.g. Reliance Retail" {...field('party_name')} />
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="g-location" className="text-xs font-semibold">Location *</Label>
+                    <Input id="g-location" required placeholder="e.g. Bhiwandi" {...field('location')} />
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div className="space-y-1">
+                    <Label htmlFor="g-model" className="text-xs font-semibold">Model Number *</Label>
+                    <Input id="g-model" required placeholder="e.g. WM-7KG-FL200" {...field('model_number')} />
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="g-qty" className="text-xs font-semibold">Quantity *</Label>
+                    <Input id="g-qty" required type="number" min="0" step="any" placeholder="450" {...field('quantity')} />
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="g-invoice" className="text-xs font-semibold">Invoice Number *</Label>
+                    <Input id="g-invoice" required placeholder="e.g. INV-2026-0901" {...field('invoice_number')} />
+                  </div>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <Label htmlFor="g-party" className="text-xs font-semibold">Party Name (Person) *</Label>
+                    <Input id="g-party" required placeholder="e.g. Ramesh Patil" {...field('party_name')} />
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="g-mobile" className="text-xs font-semibold">Mobile Number *</Label>
+                    <Input id="g-mobile" required type="tel" inputMode="tel" placeholder="e.g. 98201 12345" {...field('mobile_number')} />
+                  </div>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1">
+                    <Label htmlFor="g-model" className="text-xs font-semibold">Model Number *</Label>
+                    <Input id="g-model" required placeholder="e.g. WM-7KG-FL200" {...field('model_number')} />
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="g-location" className="text-xs font-semibold">Location *</Label>
+                    <Input id="g-location" required placeholder="e.g. Thane West" {...field('location')} />
+                  </div>
+                </div>
+              </>
+            )}
 
             <DialogFooter className="pt-3">
               <Button type="button" variant="outline" onClick={() => setIsCreateOpen(false)} disabled={isSubmitting}>
@@ -451,13 +497,23 @@ export default function GoodsPage() {
                     <span>Saving...</span>
                   </>
                 ) : (
-                  <span>Save Goods Receipt</span>
+                  <span>Save {ENTRY_LABELS[entryType]} Entry</span>
                 )}
               </Button>
             </DialogFooter>
           </form>
         </DialogContent>
       </Dialog>
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        onOpenChange={(o) => !o && !deleting && setDeleteTarget(null)}
+        title="Delete goods entry?"
+        description={deleteTarget ? `${deleteTarget.party_name} — ${deleteTarget.model_number || ''} will be removed. This cannot be undone.` : ''}
+        confirmLabel="Delete"
+        variant="destructive"
+        loading={deleting}
+        onConfirm={handleDelete}
+      />
     </div>
   )
 }

@@ -40,6 +40,9 @@ interface OpenInvoice {
   client_name: string
 }
 
+/** Select value for a payment that is not tied to an invoice. */
+const DIRECT = '__direct__'
+
 function toRow(p: any) {
   return {
     id: p.id,
@@ -49,7 +52,7 @@ function toRow(p: any) {
     payment_method: p.payment_method,
     reference_number: p.payment_reference || '-',
     bank_name: p.bank_name || '-',
-    allocated_invoice: p.invoices?.invoice_number || 'Unallocated',
+    allocated_invoice: p.invoices?.invoice_number || 'Direct receipt',
     status: p.status,
   }
 }
@@ -62,7 +65,7 @@ export default function PaymentsPage() {
     try {
       setLoading(true)
       const supabase = createClient()
-      const [payRes, invRes] = await Promise.all([
+      const [payRes, invRes, custRes] = await Promise.all([
         supabase
           .from('payments')
           .select('*, customers(name), companies(name), invoices(invoice_number)')
@@ -71,8 +74,12 @@ export default function PaymentsPage() {
           .from('invoices')
           .select('id, invoice_number, customer_id, company_id, outstanding_amount, status, customers(name)')
           .gt('outstanding_amount', 0)
-          .not('status', 'in', '(cancelled,credited)')
+          // Only invoices that were actually sent to the customer. ('approved' is
+          // kept because Billing was removed, so approved invoices can no longer
+          // be moved to 'issued'.)
+          .in('status', ['approved', 'issued', 'partially_paid', 'overdue'])
           .order('invoice_date', { ascending: false }),
+        supabase.from('customers').select('id, name, customer_type').eq('is_active', true).order('name'),
       ])
 
       if (payRes.error) throw payRes.error
@@ -82,8 +89,9 @@ export default function PaymentsPage() {
         outstanding_amount: Number(inv.outstanding_amount) || 0,
         client_name: inv.customers?.name || '-',
       })))
+      setCustomerOptions((custRes.data as any[]) || [])
     } catch (err) {
-      console.error('Failed to load payments:', err)
+      console.warn('Failed to load payments:', err)
       setPayments([])
       toast({ title: 'Could not load payments', description: getErrorMessage(err), variant: 'error' })
     } finally {
@@ -96,12 +104,14 @@ export default function PaymentsPage() {
   }, [])
 
   const [openInvoices, setOpenInvoices] = useState<OpenInvoice[]>([])
+  const [customerOptions, setCustomerOptions] = useState<Array<{ id: string; name: string; customer_type: string | null }>>([])
   const [isOpen, setIsOpen] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const { user, can } = useUser()
   const canManage = can('MANAGE_PAYMENTS')
   const emptyForm = {
     invoice_id: '',
+    customer_id: '',
     amount: '',
     payment_method: 'neft',
     reference_number: '',
@@ -113,17 +123,23 @@ export default function PaymentsPage() {
     e.preventDefault()
     if (submitting) return
 
+    const isDirect = formData.invoice_id === DIRECT
     const invoice = openInvoices.find(i => i.id === formData.invoice_id)
+    const customer = customerOptions.find(c => c.id === formData.customer_id)
     const amt = parseAmount(formData.amount)
-    if (!invoice) {
+    if (!isDirect && !invoice) {
       toast({ title: 'Select the invoice this payment is for', variant: 'error' })
       return
     }
-    if (Number.isNaN(amt) || amt <= 0) {
+    if (isDirect && !customer) {
+      toast({ title: 'Select the customer who paid', variant: 'error' })
+      return
+    }
+    if (Number.isNaN(amt) || amt < 0.01) {
       toast({ title: 'Invalid amount', description: 'Enter an amount greater than 0.', variant: 'error' })
       return
     }
-    if (amt > invoice.outstanding_amount) {
+    if (invoice && amt > invoice.outstanding_amount) {
       toast({
         title: 'Amount exceeds balance',
         description: `Invoice ${invoice.invoice_number} has only ${formatCurrency(invoice.outstanding_amount)} outstanding.`,
@@ -140,9 +156,9 @@ export default function PaymentsPage() {
     try {
       const supabase = createClient()
       const newRecord = {
-        invoice_id: invoice.id,
-        customer_id: invoice.customer_id,
-        company_id: invoice.company_id,
+        invoice_id: invoice ? invoice.id : null,
+        customer_id: invoice ? invoice.customer_id : customer!.id,
+        company_id: invoice ? invoice.company_id : null,
         payment_date: todayIST(),
         amount: amt,
         payment_method: formData.payment_method,
@@ -153,7 +169,8 @@ export default function PaymentsPage() {
       }
 
       // The invoice's paid / outstanding amounts are updated atomically by the
-      // trg_apply_payment_to_invoice trigger (migration 00011).
+      // trg_apply_payment_to_invoice trigger (migration 00011). Direct receipts
+      // (no invoice) are skipped by that trigger.
       const { data, error } = await (supabase.from('payments') as any)
         .insert([newRecord])
         .select('*, customers(name), companies(name), invoices(invoice_number)')
@@ -162,7 +179,9 @@ export default function PaymentsPage() {
 
       toast({
         title: 'Payment Received',
-        description: `${formatCurrency(amt)} from ${invoice.client_name} applied to ${invoice.invoice_number}.`,
+        description: invoice
+          ? `${formatCurrency(amt)} from ${invoice.client_name} applied to ${invoice.invoice_number}.`
+          : `${formatCurrency(amt)} direct receipt from ${customer!.name} recorded.`,
         variant: 'success',
       })
       setFormData(emptyForm)
@@ -181,7 +200,7 @@ export default function PaymentsPage() {
 
   const columns: ColumnDef<any>[] = [
     {
-      accessorKey: 'payment_date',
+      accessorKey: 'client_name',
       header: 'Date & Client',
       cell: ({ row }) => (
         <div>
@@ -241,7 +260,7 @@ export default function PaymentsPage() {
     <div className="space-y-6">
       <PageHeader
         title="Customer Payments & Collections"
-        description="Record incoming client bank transfers, cheques and NEFT payments with exact invoice allocation"
+        description="Record incoming client bank transfers, cheques and NEFT payments against an open invoice or as a direct receipt"
         actions={
           <Button
             size="sm"
@@ -269,20 +288,21 @@ export default function PaymentsPage() {
           <DialogHeader>
             <DialogTitle className="text-lg font-bold text-navy-950">Record Client Payment</DialogTitle>
             <DialogDescription className="text-xs text-gray-500">
-              Apply bank deposit or remittance against customer freight invoice.
+              Apply a remittance against an open invoice, or record it as a direct receipt from a customer.
             </DialogDescription>
           </DialogHeader>
           <form onSubmit={handleCreate} className="space-y-3 pt-2">
             <div className="space-y-1">
-              <Label className="text-xs font-semibold">Against Invoice *</Label>
+              <Label className="text-xs font-semibold">Against *</Label>
               <Select
                 value={formData.invoice_id}
                 onValueChange={(val) => setFormData({ ...formData, invoice_id: val })}
               >
                 <SelectTrigger>
-                  <SelectValue placeholder={openInvoices.length ? 'Select an open invoice' : 'No invoices with an outstanding balance'} />
+                  <SelectValue placeholder="Select an open invoice or direct receipt" />
                 </SelectTrigger>
                 <SelectContent>
+                  <SelectItem value={DIRECT}>Direct receipt (no invoice)</SelectItem>
                   {openInvoices.map(inv => (
                     <SelectItem key={inv.id} value={inv.id}>
                       {inv.invoice_number} — {inv.client_name} (due {formatCurrency(inv.outstanding_amount)})
@@ -291,12 +311,34 @@ export default function PaymentsPage() {
                 </SelectContent>
               </Select>
             </div>
+            {formData.invoice_id === DIRECT && (
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold">Customer *</Label>
+                <Select
+                  value={formData.customer_id}
+                  onValueChange={(val) => setFormData({ ...formData, customer_id: val })}
+                >
+                  <SelectTrigger>
+                    <SelectValue placeholder={customerOptions.length ? 'Select customer' : 'No customers registered'} />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {customerOptions.map(c => (
+                      <SelectItem key={c.id} value={c.id}>
+                        {c.name} ({c.customer_type === 'ara' ? 'ARA' : 'SALES'})
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1">
                 <Label className="text-xs font-semibold">Amount Received (₹) *</Label>
                 <Input
                   required
                   type="number"
+                  min="0.01"
+                  step="0.01"
                   placeholder="30000"
                   value={formData.amount}
                   onChange={(e) => setFormData({ ...formData, amount: e.target.value })}

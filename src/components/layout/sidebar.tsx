@@ -15,7 +15,6 @@ import {
   UserCog,
   ClipboardList,
   MapPin,
-  Receipt,
   CreditCard,
   DollarSign,
   BarChart3,
@@ -25,13 +24,12 @@ import {
   ChevronLeft,
   ChevronRight,
   X,
-  Building2,
+  Fuel,
   UserCheck,
   Loader2,
   CalendarDays,
   Wallet,
   FileText,
-  ArrowUpDown,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
@@ -69,7 +67,6 @@ const navigation: NavItem[] = [
     children: [
       { label: 'Receipts', href: '/warehouse', icon: ClipboardList },
       { label: 'Inventory', href: '/warehouse#inventory', icon: Package },
-      { label: 'Movements', href: '/warehouse#movements', icon: ArrowUpDown },
     ],
   },
   {
@@ -77,12 +74,6 @@ const navigation: NavItem[] = [
     href: '/loading-unloading',
     icon: Loader2,
     permission: 'VIEW_LOADING',
-  },
-  {
-    label: 'Companies',
-    href: '/companies',
-    icon: Building2,
-    permission: 'VIEW_COMPANIES',
   },
   {
     label: 'Customers',
@@ -101,6 +92,12 @@ const navigation: NavItem[] = [
     href: '/vehicles',
     icon: Truck,
     permission: 'VIEW_VEHICLES',
+  },
+  {
+    label: 'Fuel & KM Log',
+    href: '/fuel-tracking',
+    icon: Fuel,
+    permission: 'VIEW_FUEL',
   },
   {
     label: 'Staff & Labour',
@@ -125,12 +122,6 @@ const navigation: NavItem[] = [
     href: '/deliveries',
     icon: ClipboardList,
     permission: 'VIEW_DELIVERY',
-  },
-  {
-    label: 'Customer Billing',
-    href: '/billing',
-    icon: Receipt,
-    permission: 'VIEW_BILLING',
   },
   {
     label: 'Payments',
@@ -178,7 +169,10 @@ interface SidebarProps {
 }
 
 export function Sidebar({ mobileOpen = false, onMobileClose }: SidebarProps) {
-  const [collapsed, setCollapsed] = useState(false)
+  const [collapsedPref, setCollapsed] = useState(false)
+  // The icon-only mode is a desktop preference; the mobile drawer always
+  // shows full labels (its collapse toggle is hidden on small screens).
+  const collapsed = collapsedPref && !mobileOpen
   const [expandedGroups, setExpandedGroups] = useState<string[]>(['Warehouse', 'Staff & Labour'])
   const pathname = usePathname()
   const { profile } = useUser()
@@ -268,7 +262,7 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: SidebarProps) {
               return (
                 <Tooltip key={item.href}>
                   <TooltipTrigger asChild>
-                    <Link
+                    <Link onClick={onMobileClose}
                       href={item.href}
                       className={cn(
                         'flex items-center justify-center w-full h-10 rounded-md transition-colors',
@@ -317,7 +311,7 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: SidebarProps) {
                           const childActive = pathname === child.href
                           const ChildIcon = child.icon
                           return (
-                            <Link
+                            <Link onClick={onMobileClose}
                               key={child.href}
                               href={child.href}
                               className={cn(
@@ -336,7 +330,7 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: SidebarProps) {
                     )}
                   </>
                 ) : (
-                  <Link
+                  <Link onClick={onMobileClose}
                     href={item.href}
                     className={cn(
                       'flex items-center gap-3 px-3 py-2 rounded-md text-sm transition-colors',
@@ -360,7 +354,7 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: SidebarProps) {
             variant="ghost"
             size="sm"
             className="w-full text-gray-300 hover:bg-navy-800 hover:text-white justify-center"
-            onClick={() => setCollapsed(!collapsed)}
+            onClick={() => setCollapsed(!collapsedPref)}
           >
             {collapsed ? (
               <ChevronRight className="w-4 h-4" />

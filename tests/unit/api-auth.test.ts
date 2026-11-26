@@ -17,7 +17,9 @@ vi.mock('@/lib/supabase/server', () => ({
         return { select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: state.profile, error: null }) }) }) }
       }
       state.goodsQueried = true
-      return { select: () => ({ order: async () => ({ data: [], error: null }) }) }
+      // Chainable like postgrest-js: select().order().order().range()
+      const q: any = { order: () => q, range: async () => ({ data: [], error: null }) }
+      return { select: () => q }
     },
   }),
 }))
@@ -41,12 +43,12 @@ beforeEach(() => {
 })
 
 const validBody = {
-  invoice_number: 'INV-1',
-  consignor_name: 'Acme',
-  product_name: 'Cartons',
+  entry_type: 'sales',
+  party_name: 'Acme Retail',
+  location: 'Pune',
+  model_number: 'M-100',
   quantity: 10,
-  weight_kg: 100,
-  delivery_city: 'Pune',
+  invoice_number: 'INV-1',
 }
 
 const post = (body: unknown) =>

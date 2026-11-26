@@ -11,8 +11,10 @@ import { ColumnDef } from '@tanstack/react-table'
 import { Loader2, Plus, CheckCircle, Truck, Users, Clock, RefreshCw } from 'lucide-react'
 import { toast } from '@/lib/hooks/use-toast'
 import { getErrorMessage } from '@/lib/utils/errors'
-import { nowTimeIST } from '@/lib/utils/validation'
+import { nowTimeIST, todayIST } from '@/lib/utils/validation'
 import { useUser } from '@/lib/hooks/use-user'
+import { NewOperationDialog } from '@/components/loading/new-operation-dialog'
+import { CompleteOperationDialog } from '@/components/loading/complete-operation-dialog'
 
 export default function LoadingUnloadingPage() {
   const [operations, setOperations] = useState<any[]>([])
@@ -26,7 +28,7 @@ export default function LoadingUnloadingPage() {
         .from('loading_unloading_operations')
         .select(
           '*, vehicles(registration_number), drivers(full_name), warehouses(name), dispatches(dispatch_number), ' +
-          'loading_unloading_items(expected_quantity, actual_quantity), ' +
+          'loading_unloading_items(id, expected_quantity, actual_quantity, goods_receipts(party_name, invoice_number, model_number, product_name)), ' +
           'loading_unloading_staff(staff_members(full_name)), ' +
           'responsible:profiles!loading_unloading_operations_responsible_employee_fkey(full_name)'
         )
@@ -50,13 +52,19 @@ export default function LoadingUnloadingPage() {
           expected_qty: items.reduce((s, i) => s + (Number(i.expected_quantity) || 0), 0),
           actual_qty: items.reduce((s, i) => s + (Number(i.actual_quantity) || 0), 0),
           has_items: items.length > 0,
+          items: items.map((i: any) => ({
+            id: i.id,
+            label: i.goods_receipts?.party_name || i.goods_receipts?.invoice_number || i.goods_receipts?.model_number || 'Consignment',
+            expected_quantity: Number(i.expected_quantity) || 0,
+          })),
           status: op.status,
+          operation_date: op.operation_date,
           start_time: op.start_time || '-',
           responsible_employee: op.responsible?.full_name || '-',
         }
       }))
     } catch (err) {
-      console.error('Failed to load loading operations:', err)
+      console.warn('Failed to load loading operations:', err)
       setOperations([])
       toast({ title: 'Could not load operations', description: getErrorMessage(err), variant: 'error' })
     } finally {
@@ -69,35 +77,32 @@ export default function LoadingUnloadingPage() {
   }, [])
 
   const [completingId, setCompletingId] = useState<string | null>(null)
+  const [isNewOpen, setIsNewOpen] = useState(false)
+  const [completing, setCompleting] = useState<any | null>(null)
   const { can } = useUser()
   const canManage = can('MANAGE_LOADING')
 
-  const handleCompleteOperation = async (id: string) => {
+  const handleStartOperation = async (id: string) => {
     setCompletingId(id)
     try {
       const supabase = createClient()
       const { data, error } = await (supabase.from('loading_unloading_operations') as any)
-        .update({ status: 'completed', completion_time: nowTimeIST() })
+        .update({ status: 'in_progress', start_time: nowTimeIST() })
         .eq('id', id)
-        .eq('status', 'in_progress')
+        .eq('status', 'scheduled')
         .select('id')
       if (error) throw error
-      if (!data?.length) throw new Error('Operation is no longer in progress or you do not have permission.')
-
-      setOperations(prev =>
-        prev.map(op => (op.id === id ? { ...op, status: 'completed' } : op))
-      )
-      toast({
-        title: 'Operation Completed',
-        description: 'Loading slip generated. Awaiting authorized verification.',
-        variant: 'success',
-      })
+      if (!data?.length) throw new Error('Operation is no longer scheduled or you do not have permission.')
+      setOperations(prev => prev.map(op => (op.id === id ? { ...op, status: 'in_progress' } : op)))
+      toast({ title: 'Operation Started', variant: 'success' })
     } catch (err) {
-      toast({ title: 'Could not complete operation', description: getErrorMessage(err), variant: 'error' })
+      toast({ title: 'Could not start operation', description: getErrorMessage(err), variant: 'error' })
     } finally {
       setCompletingId(null)
     }
   }
+
+
 
   const columns: ColumnDef<any>[] = [
     {
@@ -167,21 +172,34 @@ export default function LoadingUnloadingPage() {
             size="sm"
             className="h-7 text-xs bg-navy-800 hover:bg-navy-900 text-white"
             disabled={!canManage || completingId === row.original.id}
-            onClick={() => handleCompleteOperation(row.original.id)}
+            onClick={() => setCompleting(row.original)}
           >
             Mark Done
           </Button>
-        ) : (
+        ) : row.original.status === 'scheduled' ? (
+          <Button
+            size="sm"
+            variant="outline"
+            className="h-7 text-xs"
+            disabled={!canManage || completingId === row.original.id}
+            onClick={() => handleStartOperation(row.original.id)}
+          >
+            Start
+          </Button>
+        ) : row.original.status === 'completed' || row.original.status === 'verified' ? (
           <span className="text-xs text-emerald-600 font-semibold flex items-center gap-1">
-            <CheckCircle className="w-3.5 h-3.5" /> Reconciled
+            <CheckCircle className="w-3.5 h-3.5" /> {row.original.status === 'verified' ? 'Verified' : 'Completed'}
           </span>
+        ) : (
+          <span className="text-xs text-gray-500 capitalize">{String(row.original.status).replace(/_/g, ' ')}</span>
         )
       ),
     },
   ]
 
-  const activeLoadings = operations.filter(op => op.status === 'in_progress' || op.status === 'loading').length
-  const completedToday = operations.filter(op => op.status === 'completed' || op.status === 'verified').length
+  const today = todayIST()
+  const activeLoadings = operations.filter(op => op.status === 'in_progress').length
+  const completedToday = operations.filter(op => (op.status === 'completed' || op.status === 'verified') && op.operation_date === today).length
   const activeHelpers = operations
     .filter(op => op.status === 'in_progress')
     .reduce((acc, curr) => acc + curr.crew_count, 0)
@@ -192,6 +210,18 @@ export default function LoadingUnloadingPage() {
       <PageHeader
         title="Loading & Unloading Operations"
         description="Track vehicle loading onto trucks, unloading at godowns, package counts and assigned labour helper teams"
+        actions={
+          <Button
+            size="sm"
+            className="bg-navy-900 hover:bg-navy-950 text-white font-semibold text-xs"
+            onClick={() => setIsNewOpen(true)}
+            disabled={!canManage}
+            title={canManage ? undefined : 'You do not have permission to add operations'}
+          >
+            <Plus className="w-4 h-4 mr-1.5" />
+            New Operation
+          </Button>
+        }
       />
 
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
@@ -231,6 +261,13 @@ export default function LoadingUnloadingPage() {
         loading={loading}
         searchColumn="vehicle_reg"
         searchPlaceholder="Search by vehicle registration..."
+      />
+
+      <NewOperationDialog open={isNewOpen} onOpenChange={setIsNewOpen} onCreated={loadOperations} />
+      <CompleteOperationDialog
+        operation={completing}
+        onOpenChange={(o) => !o && setCompleting(null)}
+        onCompleted={loadOperations}
       />
     </div>
   )

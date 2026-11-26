@@ -36,7 +36,7 @@ export default function AuditLogsPage() {
         created_at: l.created_at,
       })))
     } catch (err) {
-      console.error('Failed to load audit logs:', err)
+      console.warn('Failed to load audit logs:', err)
       setLogs([])
       toast({ title: 'Could not load audit logs', description: getErrorMessage(err), variant: 'error' })
     } finally {

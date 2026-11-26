@@ -29,7 +29,7 @@ export function ToastProvider() {
   }
 
   return (
-    <div className="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none">
+    <div className="fixed bottom-4 left-4 right-4 sm:left-auto z-50 flex flex-col gap-2 sm:w-full sm:max-w-sm pointer-events-none" aria-live="polite">
       {toasts.map((toast) => {
         const variant = toast.variant || 'default'
         const Icon = icons[variant]
@@ -49,6 +49,8 @@ export function ToastProvider() {
               )}
             </div>
             <button
+              type="button"
+              aria-label="Dismiss notification"
               onClick={() => dismiss(toast.id)}
               className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 transition-colors p-1"
             >

@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   ColumnDef,
   flexRender,
@@ -70,6 +70,10 @@ export function DataTable<TData, TValue>({
     onSortingChange: setSorting,
     onColumnFiltersChange: setColumnFilters,
     onGlobalFilterChange: setGlobalFilter,
+    // Pages often rebuild `data` on every render (e.g. while typing in a
+    // dialog); don't jump back to page 1 each time. Paging is reset below
+    // when the data set actually shrinks past the current page.
+    autoResetPageIndex: false,
     state: {
       sorting,
       columnFilters,
@@ -82,19 +86,52 @@ export function DataTable<TData, TValue>({
     },
   })
 
+  // Keep the current page valid when rows disappear (filter, delete, reload).
+  const pageCount = table.getPageCount()
+  const pageIndex = table.getState().pagination.pageIndex
+  useEffect(() => {
+    if (pageIndex > 0 && pageIndex >= pageCount) table.setPageIndex(Math.max(0, pageCount - 1))
+  }, [pageIndex, pageCount, table])
+
+  // Look the search column up without getColumn(), which logs an error when
+  // the id does not exist; a missing column simply hides the search box.
+  const searchCol = searchColumn ? table.getAllLeafColumns().find(c => c.id === searchColumn) : undefined
+
+  // Pre-fill the search from ?q= (links from the header search). Read from
+  // window.location so pages stay statically renderable without a Suspense
+  // boundary for useSearchParams().
+  useEffect(() => {
+    if (!searchCol) return
+    const q = new URLSearchParams(window.location.search).get('q')
+    if (q) searchCol.setFilterValue(q)
+    // Header search on the page we are already on: no remount, so listen.
+    const onSearch = (e: Event) => {
+      const term = (e as CustomEvent<string>).detail
+      if (typeof term === 'string') {
+        searchCol.setFilterValue(term)
+        table.setPageIndex(0)
+      }
+    }
+    window.addEventListener('app:table-search', onSearch)
+    return () => window.removeEventListener('app:table-search', onSearch)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [searchColumn])
+
   return (
     <div className="space-y-4">
       {/* Search Header */}
-      {searchColumn && (
+      {searchCol && (
         <div className="flex items-center justify-between gap-4">
           <div className="relative max-w-sm w-full">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
             <Input
               placeholder={searchPlaceholder}
-              value={(table.getColumn(searchColumn)?.getFilterValue() as string) ?? ''}
-              onChange={(event) =>
-                table.getColumn(searchColumn)?.setFilterValue(event.target.value)
-              }
+              aria-label={searchPlaceholder}
+              value={(searchCol.getFilterValue() as string) ?? ''}
+              onChange={(event) => {
+                searchCol.setFilterValue(event.target.value)
+                table.setPageIndex(0)
+              }}
               className="pl-9 h-9 text-xs"
             />
           </div>
