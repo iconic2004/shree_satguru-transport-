@@ -160,7 +160,7 @@ export function NewOperationDialog({
 
   const checklist = (key: 'goods' | 'crew', options: Option[], empty: string) =>
     options.length === 0 ? (
-      <p className="text-[11px] text-gray-500">{empty}</p>
+      <p className="text-xs text-gray-500">{empty}</p>
     ) : (
       <div className="max-h-36 overflow-y-auto rounded border border-gray-200 divide-y divide-gray-100">
         {options.map(o => (

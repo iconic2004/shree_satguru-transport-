@@ -358,7 +358,7 @@ export default function FuelTrackingPage() {
       <button
         type="button"
         onClick={() => viewPhoto(path)}
-        className="inline-flex items-center gap-0.5 text-[11px] text-blue-700 hover:underline"
+        className="inline-flex items-center gap-0.5 text-xs text-blue-700 hover:underline"
         aria-label={`View ${label} odometer photo`}
       >
         <Camera className="w-3 h-3" /> photo
@@ -372,7 +372,7 @@ export default function FuelTrackingPage() {
       cell: ({ row }) => (
         <div>
           <span className="font-bold text-navy-950 block">{row.original.vehicles?.registration_number || '-'}</span>
-          <span className="text-[11px] text-gray-500">{formatDate(row.original.log_date)} • {row.original.drivers?.full_name || 'No driver'}</span>
+          <span className="text-xs text-gray-500">{formatDate(row.original.log_date)} • {row.original.drivers?.full_name || 'No driver'}</span>
         </div>
       ),
     },
@@ -391,7 +391,7 @@ export default function FuelTrackingPage() {
       header: 'Closing KM',
       cell: ({ row }) =>
         row.original.closing_km == null ? (
-          <span className="text-[11px] font-semibold text-amber-700">Pending</span>
+          <span className="text-xs font-semibold text-amber-700">Pending</span>
         ) : (
           <div className="text-xs">
             <span className="font-semibold text-gray-900 block">{formatNumber(Number(row.original.closing_km))}</span>
@@ -413,7 +413,7 @@ export default function FuelTrackingPage() {
       cell: ({ row }) => (
         <div className="text-xs">
           <span className="font-semibold text-gray-900 block">{formatNumber(Number(row.original.diesel_litres))} L</span>
-          <span className="text-[11px] text-gray-500">{formatCurrency(Number(row.original.fuel_amount))}</span>
+          <span className="text-xs text-gray-500">{formatCurrency(Number(row.original.fuel_amount))}</span>
         </div>
       ),
     },
@@ -424,9 +424,9 @@ export default function FuelTrackingPage() {
         const l = row.original
         const ok = Boolean(l.opening_photo_path) && (l.closing_km == null || Boolean(l.closing_photo_path))
         return ok ? (
-          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700"><ShieldCheck className="w-3.5 h-3.5" /> Verified</span>
+          <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700"><ShieldCheck className="w-3.5 h-3.5" /> Verified</span>
         ) : (
-          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-amber-700"><AlertTriangle className="w-3.5 h-3.5" /> Missing</span>
+          <span className="inline-flex items-center gap-1 text-xs font-semibold text-amber-700"><AlertTriangle className="w-3.5 h-3.5" /> Missing</span>
         )
       },
     },
@@ -469,8 +469,6 @@ export default function FuelTrackingPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Fuel & KM Log"
-        description="Daily opening / closing odometer with photo proof, diesel filled, fuel expense and truck-wise mileage"
         actions={
           <div className="flex items-center gap-2">
             <Button variant="outline" size="sm" className="border-gray-300 text-xs" disabled={summary.length === 0} onClick={exportCsv}>
@@ -509,11 +507,11 @@ export default function FuelTrackingPage() {
           ))}
         </div>
         <div className="space-y-1">
-          <Label htmlFor="f-anchor" className="text-[11px] text-gray-500">{period === 'daily' ? 'Date' : period === 'weekly' ? 'Any day in week' : 'Any day in month'}</Label>
+          <Label htmlFor="f-anchor" className="text-xs text-gray-500">{period === 'daily' ? 'Date' : period === 'weekly' ? 'Any day in week' : 'Any day in month'}</Label>
           <Input id="f-anchor" type="date" className="h-9 text-xs w-40" value={anchorDate} max={todayIST()} onChange={e => e.target.value && setAnchorDate(e.target.value)} />
         </div>
         <div className="space-y-1 w-48">
-          <Label className="text-[11px] text-gray-500">Truck</Label>
+          <Label className="text-xs text-gray-500">Truck</Label>
           <Select value={vehicleFilter} onValueChange={setVehicleFilter}>
             <SelectTrigger className="h-9 text-xs"><SelectValue /></SelectTrigger>
             <SelectContent>
@@ -643,7 +641,7 @@ export default function FuelTrackingPage() {
                 <Input id="k-open" type="number" min="0" step="0.1" required value={formData.opening_km}
                   onChange={(e) => setFormData({ ...formData, opening_km: e.target.value })} />
                 {openingBelowLast && (
-                  <p className="text-[11px] text-amber-700">Lower than the last reading ({formatNumber(lastClosing!)} km). Please double-check.</p>
+                  <p className="text-xs text-amber-700">Lower than the last reading ({formatNumber(lastClosing!)} km). Please double-check.</p>
                 )}
               </div>
               <div className="space-y-1">
@@ -656,7 +654,7 @@ export default function FuelTrackingPage() {
                 <Label htmlFor="k-close" className="text-xs font-semibold">Closing KM</Label>
                 <Input id="k-close" type="number" min="0" step="0.1" placeholder="Leave blank until end of day" value={formData.closing_km}
                   onChange={(e) => setFormData({ ...formData, closing_km: e.target.value })} />
-                <p className="text-[11px] text-gray-500">
+                <p className="text-xs text-gray-500">
                   Distance: <span className="font-semibold text-navy-900">{editingDistance == null ? '-' : `${formatNumber(Math.round(editingDistance * 10) / 10)} km`}</span>
                 </p>
               </div>

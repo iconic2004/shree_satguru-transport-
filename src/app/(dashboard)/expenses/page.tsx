@@ -222,7 +222,7 @@ export default function ExpensesPage() {
           <span className="font-bold text-navy-950 capitalize block">
             {row.original.category.replace(/_/g, ' ')}
           </span>
-          <span className="text-[11px] text-gray-500">{formatDate(row.original.expense_date)}</span>
+          <span className="text-xs text-gray-500">{formatDate(row.original.expense_date)}</span>
         </div>
       ),
     },
@@ -241,7 +241,7 @@ export default function ExpensesPage() {
       cell: ({ row }) => (
         <div>
           <span className="text-xs font-semibold text-gray-900 block">{row.original.vendor}</span>
-          <span className="text-[11px] text-gray-500">{row.original.vehicle_reg}</span>
+          <span className="text-xs text-gray-500">{row.original.vehicle_reg}</span>
         </div>
       ),
     },
@@ -266,7 +266,7 @@ export default function ExpensesPage() {
       header: '',
       cell: ({ row }) =>
         !canManage ? null : isFuelLogExpense(row.original) ? (
-          <span className="block text-right text-[11px] text-gray-400 whitespace-nowrap">From Fuel &amp; KM log</span>
+          <span className="block text-right text-xs text-gray-400 whitespace-nowrap">From Fuel &amp; KM log</span>
         ) : (
           <RowActions
             label={`${String(row.original.category || '').replace(/_/g, ' ')} expense`}
@@ -285,8 +285,6 @@ export default function ExpensesPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Operating & Transport Expenses"
-        description="Daily diesel logs, highway FASTag tolls, vehicle garage repairs, godown lease and operating overheads"
         actions={
           <Button
             size="sm"

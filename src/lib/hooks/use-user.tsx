@@ -54,8 +54,12 @@ function useUserState(): UseUserReturn {
 
     async function init() {
       try {
-        const { data: { user: authUser }, error: userError } = await supabase.auth.getUser()
-        if (userError && userError.name !== 'AuthSessionMissingError') throw userError
+        // The middleware has already verified this session on the server before the
+        // page was served, so the browser reads it locally (no Auth round trip).
+        // This only drives what the UI shows; the server and database RLS enforce access.
+        const { data: { session }, error: sessionError } = await supabase.auth.getSession()
+        if (sessionError) throw sessionError
+        const authUser = session?.user ?? null
         if (cancelled) return
         setUser(authUser ?? null)
         if (authUser) await loadProfile(authUser.id)

@@ -51,7 +51,7 @@ export default function AuditLogsPage() {
   const columns: ColumnDef<any>[] = [
     {
       accessorKey: 'created_at',
-      header: 'Timestamp (IST)',
+      header: 'When',
       cell: ({ row }) => (
         <span className="text-xs font-mono text-gray-500 whitespace-nowrap">
           {formatDateTime(row.original.created_at)}
@@ -60,30 +60,30 @@ export default function AuditLogsPage() {
     },
     {
       accessorKey: 'action',
-      header: 'Operation Action',
+      header: 'What happened',
       cell: ({ row }) => (
-        <span className="px-2 py-0.5 rounded text-[10px] font-bold font-mono uppercase tracking-wider bg-navy-100 text-navy-900 border border-navy-200">
+        <span className="px-2 py-0.5 rounded text-xs font-bold font-mono uppercase tracking-wider bg-navy-100 text-navy-900 border border-navy-200">
           {row.original.action}
         </span>
       ),
     },
     {
       accessorKey: 'user_name',
-      header: 'Performed By & IP',
+      header: 'Done by',
       cell: ({ row }) => (
         <div>
           <span className="text-xs font-bold text-navy-950 block">{row.original.user_name}</span>
-          <span className="text-[10px] text-gray-400 font-mono">IP: {row.original.ip_address}</span>
+          <span className="text-xs text-gray-400 font-mono">IP: {row.original.ip_address}</span>
         </div>
       ),
     },
     {
       accessorKey: 'description',
-      header: 'Audit Description & Entity ID',
+      header: 'Details',
       cell: ({ row }) => (
         <div className="max-w-md">
           <p className="text-xs text-gray-700 leading-snug">{row.original.description}</p>
-          <span className="text-[10px] font-mono text-orange-600 block mt-0.5">
+          <span className="text-xs font-mono text-orange-600 block mt-0.5">
             Target: {row.original.entity_id}
           </span>
         </div>
@@ -94,8 +94,6 @@ export default function AuditLogsPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Security & System Audit Logs"
-        description="Immutable compliance trail recording all operational approvals, stock adjustments, financial settlements and role modifications"
       />
 
       <DataTable

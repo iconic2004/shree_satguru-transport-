@@ -25,7 +25,7 @@ export default function DashboardError({
         <p className="text-sm text-gray-500 max-w-md">
           The page could not be displayed. Your data has not been changed. Try again, or go back to the dashboard.
         </p>
-        {error.digest && <p className="text-[11px] text-gray-400">Reference: {error.digest}</p>}
+        {error.digest && <p className="text-xs text-gray-400">Reference: {error.digest}</p>}
       </div>
       <div className="flex gap-2">
         <Button onClick={reset} className="bg-navy-900 hover:bg-navy-950 text-white">

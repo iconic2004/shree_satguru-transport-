@@ -44,7 +44,7 @@ function TypeBadge({ type }: { type: string | null | undefined }) {
   const t: CustomerType = type === 'ara' ? 'ara' : 'sales'
   return (
     <span
-      className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
+      className={`px-2 py-0.5 rounded-full text-xs font-bold uppercase tracking-wider ${
         t === 'ara' ? 'bg-purple-100 text-purple-800' : 'bg-blue-100 text-blue-800'
       }`}
     >
@@ -242,7 +242,7 @@ export default function CustomersPage() {
         <div>
           <span className="font-bold text-navy-950">{row.original.name}</span>
           {row.original.is_active === false && (
-            <span className="ml-2 px-1.5 py-0.5 rounded text-[10px] font-bold uppercase bg-gray-200 text-gray-600">Inactive</span>
+            <span className="ml-2 px-1.5 py-0.5 rounded text-xs font-bold uppercase bg-gray-200 text-gray-600">Inactive</span>
           )}
         </div>
       ),
@@ -295,8 +295,6 @@ export default function CustomersPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Customers"
-        description="ARA (exchange / return) customers and SALES receiver companies, kept together and labelled by type"
         actions={
           <Button
             size="sm"

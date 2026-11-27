@@ -33,14 +33,14 @@ export function KPICard({
     >
       <div className="flex items-start justify-between gap-3">
         <div className="space-y-1.5 flex-1 min-w-0">
-          <p className="text-[11px] font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider truncate">
+          <p className="text-sm font-medium text-gray-600 dark:text-gray-400 leading-snug">
             {title}
           </p>
           <p className="text-2xl font-bold text-gray-900 dark:text-white tracking-tight">
             {value}
           </p>
           {subtitle && (
-            <p className="text-xs text-gray-500 dark:text-gray-400 font-medium truncate">
+            <p className="text-xs text-gray-500 dark:text-gray-400 leading-snug">
               {subtitle}
             </p>
           )}
@@ -54,7 +54,7 @@ export function KPICard({
               >
                 {trend.positive ? '↑' : '↓'} {Math.abs(trend.value)}%
               </span>
-              <span className="text-[11px] text-gray-500 font-normal">
+              <span className="text-xs text-gray-500 font-normal">
                 {trend.label}
               </span>
             </div>

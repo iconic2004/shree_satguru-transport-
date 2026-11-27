@@ -195,16 +195,16 @@ export default function PayrollPage() {
       cell: ({ row }) => (
         <div>
           <span className="font-bold text-navy-950 block">{row.original.staff_name}</span>
-          <span className="text-[11px] font-semibold text-orange-600 uppercase">
+          <span className="text-xs font-semibold text-orange-600 uppercase">
             {String(row.original.staff_type).replace(/_/g, ' ')}
           </span>
-          {row.original.remarks && <span className="text-[11px] text-gray-500 block">{row.original.remarks}</span>}
+          {row.original.remarks && <span className="text-xs text-gray-500 block">{row.original.remarks}</span>}
         </div>
       ),
     },
     {
       accessorKey: 'gross_earnings',
-      header: 'Gross Earnings',
+      header: 'Earned',
       cell: ({ row }) => (
         <span className="text-xs font-bold text-gray-900 block">
           {formatCurrency(row.original.gross_earnings)}
@@ -213,7 +213,7 @@ export default function PayrollPage() {
     },
     {
       accessorKey: 'advances_applied',
-      header: 'Advance Deducted',
+      header: 'Advance cut',
       cell: ({ row }) => (
         <span className="text-xs text-rose-600 font-semibold block">
           - {formatCurrency(row.original.advances_applied)}
@@ -222,7 +222,7 @@ export default function PayrollPage() {
     },
     {
       accessorKey: 'net_payable',
-      header: 'Net Payable',
+      header: 'To pay',
       cell: ({ row }) => (
         <span className="text-xs font-bold text-navy-900 block">
           {formatCurrency(row.original.net_payable)}
@@ -231,7 +231,7 @@ export default function PayrollPage() {
     },
     {
       accessorKey: 'amount_paid',
-      header: 'Paid Amount',
+      header: 'Paid',
       cell: ({ row }) => (
         <span className="text-xs text-emerald-700 font-bold block">
           {formatCurrency(row.original.amount_paid)}
@@ -240,7 +240,7 @@ export default function PayrollPage() {
     },
     {
       accessorKey: 'outstanding',
-      header: 'Outstanding Balance',
+      header: 'Still due',
       cell: ({ row }) => (
         <span
           className={`text-xs font-bold block ${
@@ -280,7 +280,7 @@ export default function PayrollPage() {
             Adjust
           </Button>
         ) : row.original.period_status !== 'approved' && row.original.period_status !== 'finalized' ? (
-          <span className="text-[11px] text-gray-500">Awaiting approval</span>
+          <span className="text-xs text-gray-500">Awaiting approval</span>
         ) : row.original.outstanding > 0 ? (
           <Button
             size="sm"
@@ -295,7 +295,7 @@ export default function PayrollPage() {
             Settle {formatCurrency(row.original.outstanding)}
           </Button>
         ) : (
-          <span className="text-[11px] text-emerald-600 font-semibold flex items-center gap-1">
+          <span className="text-xs text-emerald-600 font-semibold flex items-center gap-1">
             <CheckCircle className="w-3.5 h-3.5" /> Cleared
           </span>
         )
@@ -311,8 +311,6 @@ export default function PayrollPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Payroll & Wage Settlements"
-        description="Monthly salary computation, daily wage reconciliation, automatic advance deduction and settlement disbursement"
         actions={
           <Button
             variant="outline"

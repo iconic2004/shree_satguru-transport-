@@ -107,7 +107,7 @@ export default function LoadingUnloadingPage() {
   const columns: ColumnDef<any>[] = [
     {
       accessorKey: 'operation_type',
-      header: 'Operation Type',
+      header: 'Type',
       cell: ({ row }) => (
         <span
           className={`px-2.5 py-1 rounded-md text-xs font-bold uppercase tracking-wider ${
@@ -132,11 +132,11 @@ export default function LoadingUnloadingPage() {
     },
     {
       accessorKey: 'cargo_desc',
-      header: 'Cargo & Quantity',
+      header: 'Goods & quantity',
       cell: ({ row }) => (
         <div>
           <span className="font-medium text-gray-900 block">{row.original.cargo_desc}</span>
-          <span className="text-[11px] text-gray-500">
+          <span className="text-xs text-gray-500">
             Expected: {row.original.expected_qty} • Loaded/Unloaded: {row.original.actual_qty}
           </span>
         </div>
@@ -144,7 +144,7 @@ export default function LoadingUnloadingPage() {
     },
     {
       accessorKey: 'labourers',
-      header: 'Assigned Labour Team',
+      header: 'Labour team',
       cell: ({ row }) => (
         <span className="text-xs text-gray-700 font-medium">{row.original.labourers}</span>
       ),
@@ -208,8 +208,6 @@ export default function LoadingUnloadingPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Loading & Unloading Operations"
-        description="Track vehicle loading onto trucks, unloading at godowns, package counts and assigned labour helper teams"
         actions={
           <Button
             size="sm"

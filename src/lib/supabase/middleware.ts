@@ -1,6 +1,11 @@
 import { createServerClient } from '@supabase/ssr'
 import { NextResponse, type NextRequest } from 'next/server'
-import type { UserRole } from '@/lib/constants/roles'
+import {
+  clearProfileCache,
+  getCachedProfile,
+  setCachedProfile,
+  type CachedProfile,
+} from '@/lib/auth/profile-cache'
 import {
   canAccessRoute,
   isAuthenticatedPublicRoute,
@@ -68,36 +73,42 @@ export async function updateSession(request: NextRequest) {
       }
     )
 
-    // getUser() validates the JWT with Supabase Auth (getSession() would trust the cookie).
-    const {
-      data: { user },
-    } = await supabase.auth.getUser()
+    // getClaims() verifies the session JWT's signature (refreshing an expired
+    // session first). With the project's asymmetric (ES256) signing keys this is a
+    // local check against cached public keys — no Auth network call per request.
+    // For legacy HS256 projects it automatically falls back to getUser().
+    const { data: claimsData } = await supabase.auth.getClaims()
+    const userId = typeof claimsData?.claims?.sub === 'string' ? claimsData.claims.sub : null
 
     // API route handlers perform their own authentication/authorization.
     if (isApi) return supabaseResponse
 
-    if (!user) {
+    if (!userId) {
       if (isPublic) return supabaseResponse
       return redirectWithCookies(supabaseResponse, loginUrl(request))
     }
 
-    const { data: profile, error: profileError } = await supabase
-      .from('profiles')
-      .select('role, is_active')
-      .eq('id', user.id)
-      .maybeSingle()
+    let typedProfile = getCachedProfile(userId)
+    if (typedProfile === undefined) {
+      const { data: profile, error: profileError } = await supabase
+        .from('profiles')
+        .select('role, is_active')
+        .eq('id', userId)
+        .maybeSingle()
 
-    // A failed lookup is NOT proof the account is inactive: don't sign the
-    // user out (that would also end their other sessions) — just fail closed.
-    if (profileError) {
-      console.error('Middleware profile lookup failed:', profileError.code, profileError.message)
-      if (isPublic) return supabaseResponse
-      return redirectWithCookies(supabaseResponse, loginUrl(request, 'unavailable'))
+      // A failed lookup is NOT proof the account is inactive: don't sign the
+      // user out (that would also end their other sessions) — just fail closed.
+      if (profileError) {
+        console.error('Middleware profile lookup failed:', profileError.code, profileError.message)
+        if (isPublic) return supabaseResponse
+        return redirectWithCookies(supabaseResponse, loginUrl(request, 'unavailable'))
+      }
+      typedProfile = (profile as CachedProfile | null) ?? null
+      setCachedProfile(userId, typedProfile)
     }
 
-    const typedProfile = profile as { role: UserRole; is_active: boolean } | null
-
     if (!typedProfile || !typedProfile.is_active) {
+      clearProfileCache(userId)
       // End only this browser's session; cleared cookies land on supabaseResponse.
       await supabase.auth.signOut({ scope: 'local' })
       // Already on a public page (e.g. /login): render it instead of

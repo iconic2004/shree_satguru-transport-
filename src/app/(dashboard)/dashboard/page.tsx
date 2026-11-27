@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import { KPICard } from '@/components/shared/kpi-card'
 import { PageHeader } from '@/components/shared/page-header'
+import { QuickActions } from '@/components/dashboard/quick-actions'
 import { StatusBadge } from '@/components/shared/status-badge'
 import { formatCurrency, formatDate, formatNumber } from '@/lib/utils/formatting'
 import {
@@ -26,18 +27,18 @@ import {
   ArrowUpRight,
   ArrowDownRight,
 } from 'lucide-react'
-import {
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  ResponsiveContainer,
-  LineChart,
-  Line,
-  Legend,
-} from 'recharts'
+import dynamic from 'next/dynamic'
+
+// Charts load separately so the charting library does not delay the dashboard.
+const chartPlaceholder = () => <div className="h-full w-full animate-pulse rounded-lg bg-slate-100" aria-hidden="true" />
+const DeliveriesChart = dynamic(() => import('@/components/dashboard/charts').then(m => m.DeliveriesChart), {
+  ssr: false,
+  loading: chartPlaceholder,
+})
+const ProfitChart = dynamic(() => import('@/components/dashboard/charts').then(m => m.ProfitChart), {
+  ssr: false,
+  loading: chartPlaceholder,
+})
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import Link from 'next/link'
@@ -220,137 +221,130 @@ export default function DashboardPage() {
   const weeklySuccess = successRate(performanceData)
   return (
     <div className="space-y-6">
-      {/* Header with Quick Actions */}
-      <PageHeader
-        title="Operations & Financial Dashboard"
-        description="Live status of goods arrivals, godowns, dispatches, active fleet, attendance, and settlements"
-        actions={
-          <div className="flex items-center gap-2 flex-wrap">
-            {canSeeGoods && (
-              <Button asChild size="sm" className="bg-orange-500 hover:bg-orange-600 text-white font-medium">
-                <Link href="/goods">
-                  <Package className="w-4 h-4 mr-1.5" />
-                  New Goods Receipt
-                </Link>
-              </Button>
-            )}
-            {canSeeDispatch && (
-              <Button asChild size="sm" variant="outline" className="border-navy-300 hover:bg-navy-50">
-                <Link href="/dispatch">
-                  <Truck className="w-4 h-4 mr-1.5" />
-                  Plan Dispatch
-                </Link>
-              </Button>
-            )}
-          </div>
-        }
-      />
+      <PageHeader />
 
       <Suspense fallback={null}>
         <DeniedNotice />
       </Suspense>
 
+      {/* Big, plain-language shortcuts to everyday tasks (shown per role) */}
+      <QuickActions />
+
       {loading && (
-        <p className="text-xs text-gray-500" role="status">Loading live figures…</p>
+        <p className="text-sm text-gray-500" role="status">Loading today&apos;s figures…</p>
       )}
 
-      {/* Primary Operational KPIs */}
-      <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-6 gap-3.5">
-        <KPICard
-          title="Received Today"
-          value={metrics.goodsReceivedToday}
-          subtitle="Consignments registered today"
-          icon={Package}
-          iconClassName="bg-blue-50 text-blue-700"
-        />
-        <KPICard
-          title="Verification Pending"
-          value={metrics.goodsAwaitingVerification}
-          subtitle="Awaiting godown check"
-          icon={Clock}
-          iconClassName="bg-amber-50 text-amber-700"
-        />
-        <KPICard
-          title="Ready For Dispatch"
-          value={metrics.goodsAvailableDispatch}
-          subtitle="Stock verified"
-          icon={CheckCircle2}
-          iconClassName="bg-emerald-50 text-emerald-700"
-        />
-        <KPICard
-          title="In Godown / Warehouse"
-          value={metrics.goodsInWarehouse}
-          subtitle="Total active consignments"
-          icon={Warehouse}
-          iconClassName="bg-purple-50 text-purple-700"
-        />
-        <KPICard
-          title="Trucks On Road"
-          value={metrics.trucksOnRoad}
-          subtitle={`Out of ${metrics.fleetSize} active vehicles`}
-          icon={Truck}
-          iconClassName="bg-indigo-50 text-indigo-700"
-        />
-        <KPICard
-          title="Delivered Today"
-          value={`${metrics.completedDeliveries} / ${metrics.deliveriesScheduled}`}
-          subtitle={`${metrics.failedDeliveries} failed today • ${metrics.pendingDeliveries} open`}
-          icon={MapPin}
-          iconClassName="bg-teal-50 text-teal-700"
-        />
-      </div>
-
-      {/* Financial & Staff Secondary KPIs */}
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3.5">
-        {showFinance && (
-          <>
-            <KPICard
-              title="Month Revenue (excl. GST)"
-              value={formatCurrency(metrics.totalRevenueMonth)}
-              subtitle="Invoiced this month"
-              icon={TrendingUp}
-              iconClassName="bg-emerald-50 text-emerald-700"
-            />
-            <KPICard
-              title="Month Total Expenses"
-              value={formatCurrency(metrics.totalExpensesMonth)}
-              subtitle="Diesel, tolls, wages, repairs"
-              icon={DollarSign}
-              iconClassName="bg-rose-50 text-rose-700"
-            />
-            <KPICard
-              title="Est. Operating Profit"
-              value={formatCurrency(metrics.estimatedProfit)}
-              subtitle="Revenue minus recorded expenses"
-              icon={ArrowUpRight}
-              iconClassName="bg-emerald-100 text-emerald-800"
-            />
-            <KPICard
-              title="Customer Receivables"
-              value={formatCurrency(metrics.customerOutstanding)}
-              subtitle="Unpaid invoices (last 6 months)"
-              icon={Receipt}
-              iconClassName="bg-amber-50 text-amber-700"
-            />
-          </>
-        )}
-        <KPICard
-          title="Staff Present Today"
-          value={`${metrics.staffPresentToday} / ${metrics.staffMarkedToday}`}
-          subtitle={metrics.staffMarkedToday ? 'Present or half-day of those marked' : 'Attendance not marked yet'}
-          icon={Users}
-          iconClassName="bg-blue-50 text-blue-700"
-        />
-        {showFinance && (
+      {/* Goods & trips */}
+      <section aria-labelledby="today-heading" className="space-y-3">
+        <h2 id="today-heading" className="text-base font-semibold text-navy-950 dark:text-white">
+          Goods &amp; trucks today
+        </h2>
+        <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3.5">
+          {canSeeGoods && (
+            <>
+              <KPICard
+                title="Goods received today"
+                value={metrics.goodsReceivedToday}
+                subtitle="New entries made today"
+                icon={Package}
+                iconClassName="bg-blue-50 text-blue-700"
+              />
+              <KPICard
+                title="Waiting to be checked"
+                value={metrics.goodsAwaitingVerification}
+                subtitle="Not yet counted in the godown"
+                icon={Clock}
+                iconClassName="bg-amber-50 text-amber-700"
+              />
+              <KPICard
+                title="Ready to send"
+                value={metrics.goodsAvailableDispatch}
+                subtitle="Checked and waiting for a truck"
+                icon={CheckCircle2}
+                iconClassName="bg-emerald-50 text-emerald-700"
+              />
+              <KPICard
+                title="In the godown"
+                value={metrics.goodsInWarehouse}
+                subtitle="All entries still in storage"
+                icon={Warehouse}
+                iconClassName="bg-purple-50 text-purple-700"
+              />
+            </>
+          )}
           <KPICard
-            title="Advances This Month"
-            value={formatCurrency(metrics.advancesThisMonth)}
-            subtitle="To drivers & labourers"
-            icon={Receipt}
-            iconClassName="bg-orange-50 text-orange-700"
+            title="Trucks on the road"
+            value={metrics.trucksOnRoad}
+            subtitle={`Out of ${metrics.fleetSize} trucks in use`}
+            icon={Truck}
+            iconClassName="bg-indigo-50 text-indigo-700"
           />
-        )}
-      </div>
+          <KPICard
+            title="Delivered today"
+            value={`${metrics.completedDeliveries} / ${metrics.deliveriesScheduled}`}
+            subtitle={`${metrics.failedDeliveries} failed • ${metrics.pendingDeliveries} still open`}
+            icon={MapPin}
+            iconClassName="bg-teal-50 text-teal-700"
+          />
+        </div>
+      </section>
+
+      {/* Money & staff */}
+      <section aria-labelledby="month-heading" className="space-y-3">
+        <h2 id="month-heading" className="text-base font-semibold text-navy-950 dark:text-white">
+          {showFinance ? 'Money & staff this month' : 'Staff today'}
+        </h2>
+        <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3.5">
+          {showFinance && (
+            <>
+              <KPICard
+                title="Income this month"
+                value={formatCurrency(metrics.totalRevenueMonth)}
+                subtitle="Billed to customers, before GST"
+                icon={TrendingUp}
+                iconClassName="bg-emerald-50 text-emerald-700"
+              />
+              <KPICard
+                title="Spent this month"
+                value={formatCurrency(metrics.totalExpensesMonth)}
+                subtitle="Diesel, tolls, wages, repairs"
+                icon={DollarSign}
+                iconClassName="bg-rose-50 text-rose-700"
+              />
+              <KPICard
+                title="Profit (estimate)"
+                value={formatCurrency(metrics.estimatedProfit)}
+                subtitle="Income minus money spent"
+                icon={ArrowUpRight}
+                iconClassName="bg-emerald-100 text-emerald-800"
+              />
+              <KPICard
+                title="Customers still owe"
+                value={formatCurrency(metrics.customerOutstanding)}
+                subtitle="Unpaid bills, last 6 months"
+                icon={Receipt}
+                iconClassName="bg-amber-50 text-amber-700"
+              />
+            </>
+          )}
+          <KPICard
+            title="Staff present today"
+            value={`${metrics.staffPresentToday} / ${metrics.staffMarkedToday}`}
+            subtitle={metrics.staffMarkedToday ? 'Present or half day, of those marked' : 'Attendance not marked yet'}
+            icon={Users}
+            iconClassName="bg-blue-50 text-blue-700"
+          />
+          {showFinance && (
+            <KPICard
+              title="Advances given"
+              value={formatCurrency(metrics.advancesThisMonth)}
+              subtitle="To drivers & labourers this month"
+              icon={Receipt}
+              iconClassName="bg-orange-50 text-orange-700"
+            />
+          )}
+        </div>
+      </section>
 
       {/* Charts Section */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
@@ -358,30 +352,17 @@ export default function DashboardPage() {
         <Card className="border-gray-200/80 shadow-sm">
           <CardHeader className="pb-2">
             <CardTitle className="text-base font-bold text-navy-950 flex items-center justify-between">
-              <span>Weekly Delivery Performance</span>
+              <span>Deliveries in the last 7 days</span>
               <span className="text-xs font-semibold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-full">
-                {weeklySuccess === null ? 'No completed stops' : `${weeklySuccess}% Success Rate`}
+                {weeklySuccess === null ? 'No deliveries yet' : `${weeklySuccess}% delivered`}
               </span>
             </CardTitle>
             <CardDescription className="text-xs">
-              Completed delivery attempts over the last 7 days (delivered vs failed / rescheduled)
+              How many deliveries succeeded or failed each day
             </CardDescription>
           </CardHeader>
           <CardContent className="h-72 pt-4">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={performanceData}>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E2E8F0" />
-                <XAxis dataKey="day" stroke="#64748B" fontSize={11} />
-                <YAxis stroke="#64748B" fontSize={11} />
-                <Tooltip
-                  contentStyle={{ backgroundColor: '#0F294A', color: '#fff', borderRadius: '8px', fontSize: '12px' }}
-                />
-                <Legend wrapperStyle={{ fontSize: '12px', paddingTop: '10px' }} />
-                <Bar dataKey="scheduled" name="Scheduled Stops" fill="#94A3B8" radius={[4, 4, 0, 0]} />
-                <Bar dataKey="delivered" name="Delivered Successfully" fill="#0F294A" radius={[4, 4, 0, 0]} />
-                <Bar dataKey="failed" name="Failed / Rescheduled" fill="#F43F5E" radius={[4, 4, 0, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
+            <DeliveriesChart data={performanceData} />
           </CardContent>
         </Card>
 
@@ -390,35 +371,17 @@ export default function DashboardPage() {
         <Card className="border-gray-200/80 shadow-sm">
           <CardHeader className="pb-2">
             <CardTitle className="text-base font-bold text-navy-950 flex items-center justify-between">
-              <span>Monthly Transport Profitability (₹)</span>
+              <span>Income vs spending (₹)</span>
               <span className="text-xs font-semibold text-navy-800 bg-navy-50 px-2 py-0.5 rounded-full">
                 Financial Health
               </span>
             </CardTitle>
             <CardDescription className="text-xs">
-              Invoiced revenue (excl. GST) vs recorded expenses, last 6 months
+              Last 6 months — income before GST, money spent, and what was left
             </CardDescription>
           </CardHeader>
           <CardContent className="h-72 pt-4">
-            <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={revenueExpenseData}>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E2E8F0" />
-                <XAxis dataKey="month" stroke="#64748B" fontSize={11} />
-                <YAxis
-                  stroke="#64748B"
-                  fontSize={11}
-                  tickFormatter={(val) => `₹${val / 1000}k`}
-                />
-                <Tooltip
-                  formatter={(val: any) => formatCurrency(Number(val))}
-                  contentStyle={{ backgroundColor: '#0F294A', color: '#fff', borderRadius: '8px', fontSize: '12px' }}
-                />
-                <Legend wrapperStyle={{ fontSize: '12px', paddingTop: '10px' }} />
-                <Line type="monotone" dataKey="income" name="Recognized Revenue" stroke="#10B981" strokeWidth={2.5} dot={{ r: 4 }} />
-                <Line type="monotone" dataKey="expenses" name="Operating Expenses" stroke="#F43F5E" strokeWidth={2.5} dot={{ r: 4 }} />
-                <Line type="monotone" dataKey="profit" name="Net Operating Margin" stroke="#F97316" strokeWidth={3} dot={{ r: 5 }} />
-              </LineChart>
-            </ResponsiveContainer>
+            <ProfitChart data={revenueExpenseData} />
           </CardContent>
         </Card>
         )}
@@ -430,11 +393,11 @@ export default function DashboardPage() {
         <Card className="border-gray-200/80 shadow-sm">
           <CardHeader className="pb-3 border-b border-gray-100 flex flex-row items-center justify-between space-y-0">
             <div>
-              <CardTitle className="text-sm font-bold text-navy-950">Recent Goods Arrivals</CardTitle>
-              <CardDescription className="text-xs">Incoming godown consignments</CardDescription>
+              <CardTitle className="text-sm font-bold text-navy-950">Latest goods received</CardTitle>
+              <CardDescription className="text-xs">The most recent goods entries</CardDescription>
             </div>
             <Button asChild variant="ghost" size="sm" className="text-xs text-orange-600 hover:text-orange-700 h-7 px-2">
-              <Link href="/goods">View All</Link>
+              <Link href="/goods">See all</Link>
             </Button>
           </CardHeader>
           <CardContent className="p-0 divide-y divide-gray-100">
@@ -454,7 +417,7 @@ export default function DashboardPage() {
                   />
                 </div>
                 <p className="text-xs text-gray-700 font-medium line-clamp-1">{item.product_name}</p>
-                <div className="flex items-center justify-between mt-1 text-[11px] text-gray-500">
+                <div className="flex items-center justify-between mt-1 text-xs text-gray-500">
                   <span>{item.consignor || item.delivery_city}</span>
                   <span>{formatDate(item.created_at)}</span>
                 </div>
@@ -467,11 +430,11 @@ export default function DashboardPage() {
         <Card className="border-gray-200/80 shadow-sm">
           <CardHeader className="pb-3 border-b border-gray-100 flex flex-row items-center justify-between space-y-0">
             <div>
-              <CardTitle className="text-sm font-bold text-navy-950">Today&apos;s Dispatches</CardTitle>
-              <CardDescription className="text-xs">Trucks, assigned drivers & routes</CardDescription>
+              <CardTitle className="text-sm font-bold text-navy-950">Trips today</CardTitle>
+              <CardDescription className="text-xs">Trucks out today and on the road</CardDescription>
             </div>
             <Button asChild variant="ghost" size="sm" className="text-xs text-orange-600 hover:text-orange-700 h-7 px-2">
-              <Link href="/dispatch">View Dispatches</Link>
+              <Link href="/dispatch">See all trips</Link>
             </Button>
           </CardHeader>
           <CardContent className="p-0 divide-y divide-gray-100">
@@ -496,7 +459,7 @@ export default function DashboardPage() {
                 <p className="text-xs text-gray-600">
                   Driver: <span className="font-semibold text-gray-800">{dsp.driver_name || '-'}</span>
                 </p>
-                <div className="flex items-center justify-between mt-1 text-[11px] text-gray-500">
+                <div className="flex items-center justify-between mt-1 text-xs text-gray-500">
                   <span>{dsp.stops} delivery stop(s)</span>
                   <span>Est: {dsp.planned_distance}</span>
                 </div>
@@ -511,12 +474,12 @@ export default function DashboardPage() {
             <div>
               <CardTitle className="text-sm font-bold text-navy-950 flex items-center gap-1.5">
                 <AlertTriangle className="w-4 h-4 text-amber-500" />
-                <span>Expiring Documents</span>
+                <span>Documents to renew</span>
               </CardTitle>
-              <CardDescription className="text-xs">Insurance, fitness, permits & licences</CardDescription>
+              <CardDescription className="text-xs">Insurance, fitness, permit, PUC and licences due in 30 days</CardDescription>
             </div>
             <Button asChild variant="ghost" size="sm" className="text-xs text-orange-600 hover:text-orange-700 h-7 px-2">
-              <Link href="/vehicles">Fleet Reg</Link>
+              <Link href="/vehicles">Vehicles</Link>
             </Button>
           </CardHeader>
           <CardContent className="p-0 divide-y divide-gray-100">
@@ -527,7 +490,7 @@ export default function DashboardPage() {
               <div key={idx} className="p-3.5 hover:bg-slate-50 transition-colors">
                 <div className="flex items-center justify-between mb-0.5">
                   <span className="text-xs font-bold text-navy-900">{doc.entity}</span>
-                  <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${
+                  <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${
                     doc.severity === 'expired'
                       ? 'bg-rose-100 text-rose-800'
                       : doc.severity === 'warning'
@@ -538,7 +501,7 @@ export default function DashboardPage() {
                   </span>
                 </div>
                 <p className="text-xs text-gray-600 font-medium">{doc.type}</p>
-                <p className="text-[11px] text-gray-400 mt-0.5">Due date: {formatDate(doc.expiry)}</p>
+                <p className="text-xs text-gray-400 mt-0.5">Due date: {formatDate(doc.expiry)}</p>
               </div>
             ))}
           </CardContent>

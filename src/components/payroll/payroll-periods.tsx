@@ -135,7 +135,7 @@ export function PayrollPeriods({
                 aria-pressed={selected}
               >
                 <span className="text-xs font-bold text-navy-950 block">{p.period_name}</span>
-                <span className="text-[11px] text-gray-500">{formatDate(p.start_date)} – {formatDate(p.end_date)} • {STATUS_HELP[p.status]}</span>
+                <span className="text-xs text-gray-500">{formatDate(p.start_date)} – {formatDate(p.end_date)} • {STATUS_HELP[p.status]}</span>
               </button>
               <StatusBadge status={p.status} colors={{
                 draft: 'bg-gray-100 text-gray-700 border-gray-200',
@@ -173,7 +173,7 @@ export function PayrollPeriods({
               <Label htmlFor="pp-month" className="text-xs font-semibold">Month *</Label>
               <Input id="pp-month" type="month" required value={month} max={todayIST().slice(0, 7)} onChange={(e) => setMonth(e.target.value)} />
               {/^\d{4}-\d{2}$/.test(month) && (
-                <p className="text-[11px] text-gray-500">
+                <p className="text-xs text-gray-500">
                   {monthPeriod(month).name}: {formatDate(monthPeriod(month).start)} – {formatDate(monthPeriod(month).end)}
                 </p>
               )}

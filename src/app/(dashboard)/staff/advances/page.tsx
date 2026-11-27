@@ -179,7 +179,7 @@ export default function StaffAdvancesPage() {
       cell: ({ row }) => (
         <div>
           <span className="font-bold text-navy-950 block">{row.original.staff_name}</span>
-          <span className="text-[11px] font-semibold text-orange-600 uppercase">
+          <span className="text-xs font-semibold text-orange-600 uppercase">
             {row.original.staff_type}
           </span>
         </div>
@@ -187,12 +187,12 @@ export default function StaffAdvancesPage() {
     },
     {
       accessorKey: 'date',
-      header: 'Issue Date',
+      header: 'Date given',
       cell: ({ row }) => <span className="text-xs text-gray-600">{formatDate(row.original.date)}</span>,
     },
     {
       accessorKey: 'amount',
-      header: 'Advance Issued',
+      header: 'Amount given',
       cell: ({ row }) => (
         <span className="text-xs font-bold text-navy-900 block">
           {formatCurrency(row.original.amount)}
@@ -201,7 +201,7 @@ export default function StaffAdvancesPage() {
     },
     {
       accessorKey: 'applied_amount',
-      header: 'Deducted in Payroll',
+      header: 'Cut from salary',
       cell: ({ row }) => (
         <span className="text-xs text-gray-700 block">
           {formatCurrency(row.original.applied_amount)}
@@ -210,7 +210,7 @@ export default function StaffAdvancesPage() {
     },
     {
       accessorKey: 'remaining_amount',
-      header: 'Unapplied Balance',
+      header: 'Still to cut',
       cell: ({ row }) => (
         <span
           className={`text-xs font-bold block ${
@@ -223,7 +223,7 @@ export default function StaffAdvancesPage() {
     },
     {
       accessorKey: 'payment_method',
-      header: 'Disbursement Method',
+      header: 'Paid by',
       cell: ({ row }) => (
         <span className="text-xs uppercase text-gray-600 font-semibold">
           {row.original.payment_method}
@@ -232,7 +232,7 @@ export default function StaffAdvancesPage() {
     },
     {
       accessorKey: 'reason',
-      header: 'Recorded Reason',
+      header: 'Reason',
       cell: ({ row }) => (
         <span className="text-xs text-gray-600 truncate block max-w-xs">{row.original.reason}</span>
       ),
@@ -260,8 +260,6 @@ export default function StaffAdvancesPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Driver & Labour Advance Register"
-        description="Issued cash advances, tracking deduction against future salary, and unapplied balances"
         actions={
           <Button
             size="sm"

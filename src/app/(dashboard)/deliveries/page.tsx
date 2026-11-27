@@ -206,11 +206,11 @@ export default function DeliveriesPage() {
   const columns: ColumnDef<any>[] = [
     {
       accessorKey: 'customer_name',
-      header: 'Consignee & Destination',
+      header: 'Receiver & address',
       cell: ({ row }) => (
         <div>
           <span className="font-bold text-navy-950 block">{row.original.customer_name}</span>
-          <span className="text-[11px] text-gray-500 flex items-center gap-1">
+          <span className="text-xs text-gray-500 flex items-center gap-1">
             <MapPin className="w-3 h-3 text-gray-400" /> {row.original.destination}
           </span>
         </div>
@@ -218,11 +218,11 @@ export default function DeliveriesPage() {
     },
     {
       accessorKey: 'cargo',
-      header: 'Cargo Consignment',
+      header: 'Goods',
       cell: ({ row }) => (
         <div>
           <span className="text-xs font-semibold text-gray-800 block">{row.original.cargo}</span>
-          <span className="text-[11px] text-gray-500">Trip: {row.original.dispatch_no}</span>
+          <span className="text-xs text-gray-500">Trip: {row.original.dispatch_no}</span>
         </div>
       ),
     },
@@ -232,13 +232,13 @@ export default function DeliveriesPage() {
       cell: ({ row }) => (
         <div>
           <span className="text-xs font-bold text-navy-900 block">{row.original.vehicle_reg}</span>
-          <span className="text-[11px] text-gray-600">Driver: {row.original.driver_name}</span>
+          <span className="text-xs text-gray-600">Driver: {row.original.driver_name}</span>
         </div>
       ),
     },
     {
       accessorKey: 'status',
-      header: 'Delivery Status',
+      header: 'Status',
       cell: ({ row }) => (
         <div>
           <StatusBadge
@@ -250,7 +250,7 @@ export default function DeliveriesPage() {
             }}
           />
           {row.original.failure_reason && (
-            <span className="text-[10px] text-rose-600 block mt-1 line-clamp-1">
+            <span className="text-xs text-rose-600 block mt-1 line-clamp-1">
               {row.original.failure_reason}
             </span>
           )}
@@ -259,7 +259,7 @@ export default function DeliveriesPage() {
     },
     {
       id: 'actions',
-      header: 'Proof of Delivery',
+      header: 'Receiver confirmation',
       cell: ({ row }) => (
         row.original.status === 'in_transit' ? (
           <Button
@@ -306,8 +306,6 @@ export default function DeliveriesPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Delivery Tracking & Proof of Delivery (POD)"
-        description="Stop-by-stop live delivery tracking, receiver signatures, proof photograph recording and failed delivery recovery"
       />
 
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
@@ -386,7 +384,7 @@ export default function DeliveriesPage() {
             <div className="border border-dashed border-gray-300 rounded-lg p-4 text-center bg-gray-50">
               <Camera className="w-6 h-6 text-gray-400 mx-auto mb-1" />
               <p className="text-xs text-gray-600 font-medium">Signed challan photo upload is not available yet</p>
-              <p className="text-[10px] text-gray-400 mt-0.5">Keep the physical signed copy on file.</p>
+              <p className="text-xs text-gray-400 mt-0.5">Keep the physical signed copy on file.</p>
             </div>
           </div>
           <DialogFooter className="pt-2">

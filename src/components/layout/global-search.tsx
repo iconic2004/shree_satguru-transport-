@@ -206,7 +206,7 @@ export function GlobalSearch() {
               return (
                 <div key={r.key}>
                   {firstOfGroup && (
-                    <p className="px-3 pt-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-gray-400">{r.group}</p>
+                    <p className="px-3 pt-2 pb-1 text-xs font-bold uppercase tracking-wider text-gray-400">{r.group}</p>
                   )}
                   <button
                     type="button"
@@ -219,7 +219,7 @@ export function GlobalSearch() {
                     <Icon className="w-4 h-4 mt-0.5 text-gray-400 flex-shrink-0" />
                     <span className="min-w-0">
                       <span className="block text-xs font-semibold text-navy-950 dark:text-gray-100 truncate">{r.title}</span>
-                      {r.sub && <span className="block text-[11px] text-gray-500 truncate">{r.sub}</span>}
+                      {r.sub && <span className="block text-xs text-gray-500 truncate">{r.sub}</span>}
                     </span>
                   </button>
                 </div>

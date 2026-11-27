@@ -228,7 +228,7 @@ export default function StaffPage() {
       cell: ({ row }) => (
         <div>
           <span className="font-bold text-navy-950 block">{row.original.full_name}</span>
-          <span className="text-[11px] text-gray-500 flex items-center gap-1">
+          <span className="text-xs text-gray-500 flex items-center gap-1">
             <Phone className="w-3 h-3" /> {row.original.phone}
           </span>
         </div>
@@ -236,16 +236,16 @@ export default function StaffPage() {
     },
     {
       accessorKey: 'staff_type',
-      header: 'Role / Designation',
+      header: 'Role',
       cell: ({ row }) => (
-        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-orange-100 text-orange-800">
+        <span className="px-2 py-0.5 rounded-full text-xs font-bold uppercase tracking-wider bg-orange-100 text-orange-800">
           {row.original.staff_type.replace('_', ' ')}
         </span>
       ),
     },
     {
       accessorKey: 'daily_wage',
-      header: 'Agreed Daily Wage',
+      header: 'Daily wage',
       cell: ({ row }) => (
         <span className="font-bold text-navy-900 text-xs">
           {formatCurrency(row.original.daily_wage)} / day
@@ -278,7 +278,7 @@ export default function StaffPage() {
     },
     {
       id: 'actions',
-      header: 'Quick Action',
+      header: 'Action',
       cell: ({ row }) => {
         const s = row.original
         const isOff = s.employment_status === 'inactive' || s.employment_status === 'terminated'
@@ -304,8 +304,6 @@ export default function StaffPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Labourers & Warehouse Helpers"
-        description="Daily wage workers, godown loaders/unloaders, helpers and wage configurations"
         actions={
           <div className="flex items-center gap-2">
             <Button asChild variant="outline" size="sm" className="text-xs">

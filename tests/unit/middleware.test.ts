@@ -9,14 +9,23 @@ const state: {
   signedOut: boolean
   signOutScope: string | undefined
   profileError: { code: string; message: string } | null
-} = { user: null, profile: null, throwOnGetUser: false, signedOut: false, signOutScope: undefined, profileError: null }
+  getUserCalls: number
+  profileQueries: number
+} = { user: null, profile: null, throwOnGetUser: false, signedOut: false, signOutScope: undefined, profileError: null, getUserCalls: 0, profileQueries: 0 }
 
 vi.mock('@supabase/ssr', () => ({
   createServerClient: () => ({
     auth: {
+      // The middleware must use local JWT verification (getClaims), not getUser().
       getUser: async () => {
-        if (state.throwOnGetUser) throw new Error('network down')
+        state.getUserCalls++
         return { data: { user: state.user }, error: null }
+      },
+      getClaims: async () => {
+        if (state.throwOnGetUser) throw new Error('network down')
+        return state.user
+          ? { data: { claims: { sub: state.user.id } }, error: null }
+          : { data: null, error: null }
       },
       signOut: async (opts?: { scope?: string }) => {
         state.signedOut = true
@@ -27,7 +36,10 @@ vi.mock('@supabase/ssr', () => ({
     from: () => ({
       select: () => ({
         eq: () => ({
-          maybeSingle: async () => ({ data: state.profileError ? null : state.profile, error: state.profileError }),
+          maybeSingle: async () => {
+            state.profileQueries++
+            return { data: state.profileError ? null : state.profile, error: state.profileError }
+          },
         }),
       }),
     }),
@@ -35,6 +47,7 @@ vi.mock('@supabase/ssr', () => ({
 }))
 
 import { updateSession } from '@/lib/supabase/middleware'
+import { clearProfileCache, getCachedProfile, setCachedProfile, PROFILE_CACHE_TTL_MS } from '@/lib/auth/profile-cache'
 
 const ORIGINAL_ENV = { ...process.env }
 const req = (path: string) => new NextRequest(new URL(path, 'https://tms.example.com'))
@@ -53,6 +66,53 @@ beforeEach(() => {
   state.signedOut = false
   state.signOutScope = undefined
   state.profileError = null
+  state.getUserCalls = 0
+  state.profileQueries = 0
+  clearProfileCache()
+})
+
+describe('middleware: performance (no repeated network calls)', () => {
+  it('verifies the session locally and never calls getUser()', async () => {
+    state.user = { id: 'u1' }
+    state.profile = { role: 'accountant', is_active: true }
+    await updateSession(req('/payments'))
+    await updateSession(req('/api/goods'))
+    expect(state.getUserCalls).toBe(0)
+  })
+
+  it('reads the profile once and reuses it for following clicks / prefetches', async () => {
+    state.user = { id: 'u1' }
+    state.profile = { role: 'accountant', is_active: true }
+    for (const path of ['/dashboard', '/payments', '/expenses', '/reports']) {
+      expect(location(await updateSession(req(path))), path).toBeNull()
+    }
+    expect(state.profileQueries).toBe(1)
+  })
+
+  it('still enforces route permissions from the cached role', async () => {
+    state.user = { id: 'u1' }
+    state.profile = { role: 'warehouse_staff', is_active: true }
+    await updateSession(req('/goods'))
+    const res = await updateSession(req('/payments'))
+    expect(location(res)?.searchParams.get('denied')).toBe('/payments')
+    expect(state.profileQueries).toBe(1)
+  })
+
+  it('does not cache failed lookups', async () => {
+    state.user = { id: 'u1' }
+    state.profileError = { code: 'XX000', message: 'boom' }
+    await updateSession(req('/dashboard'))
+    state.profileError = null
+    state.profile = { role: 'accountant', is_active: true }
+    expect(location(await updateSession(req('/dashboard')))).toBeNull()
+    expect(state.profileQueries).toBe(2)
+  })
+
+  it('cache entries expire after the TTL', () => {
+    setCachedProfile('u9', { role: 'admin', is_active: true }, 1_000)
+    expect(getCachedProfile('u9', 1_000 + PROFILE_CACHE_TTL_MS - 1)?.role).toBe('admin')
+    expect(getCachedProfile('u9', 1_000 + PROFILE_CACHE_TTL_MS)).toBeUndefined()
+  })
 })
 
 afterEach(() => {

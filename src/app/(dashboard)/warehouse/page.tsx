@@ -106,31 +106,31 @@ export default function WarehousePage() {
   const columns: ColumnDef<any>[] = [
     {
       accessorKey: 'warehouse_name',
-      header: 'Warehouse & Bay',
+      header: 'Godown & bay',
       cell: ({ row }) => (
         <div>
           <span className="font-bold text-navy-950 block">{row.original.warehouse_name}</span>
-          <span className="text-[11px] text-gray-500">{row.original.bay_name}</span>
+          <span className="text-xs text-gray-500">{row.original.bay_name}</span>
         </div>
       ),
     },
     {
       accessorKey: 'product_name',
-      header: 'Stored Cargo',
+      header: 'Goods',
       cell: ({ row }) => (
         <span className="font-semibold text-gray-900">{row.original.product_name}</span>
       ),
     },
     {
       accessorKey: 'actual_qty',
-      header: 'Actual vs Damaged',
+      header: 'Counted / damaged',
       cell: ({ row }) => (
         <div>
           <span className="font-bold text-navy-900">
             {formatNumber(row.original.actual_qty)} {row.original.unit}
           </span>
           {row.original.damaged_qty > 0 && (
-            <span className="text-[11px] text-rose-600 block">
+            <span className="text-xs text-rose-600 block">
               Damaged: {row.original.damaged_qty} {row.original.unit}
             </span>
           )}
@@ -139,7 +139,7 @@ export default function WarehousePage() {
     },
     {
       accessorKey: 'available_qty',
-      header: 'Available for Dispatch',
+      header: 'Ready to send',
       cell: ({ row }) => (
         <span className="font-bold text-emerald-700">
           {formatNumber(row.original.available_qty)} {row.original.unit}
@@ -148,14 +148,14 @@ export default function WarehousePage() {
     },
     {
       accessorKey: 'aging_days',
-      header: 'Godown Age',
+      header: 'Days in godown',
       cell: ({ row }) => (
         <span className="text-xs text-gray-600">{row.original.aging_days} days</span>
       ),
     },
     {
       accessorKey: 'status',
-      header: 'Verification Status',
+      header: 'Status',
       cell: ({ row }) => (
         <StatusBadge
           status={row.original.status}
@@ -186,7 +186,7 @@ export default function WarehousePage() {
             Verify Stock
           </Button>
         ) : (
-          <span className="text-[11px] text-emerald-600 font-medium flex items-center gap-1">
+          <span className="text-xs text-emerald-600 font-medium flex items-center gap-1">
             <ShieldCheck className="w-3.5 h-3.5" /> Reconciled
           </span>
         )
@@ -202,8 +202,6 @@ export default function WarehousePage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Godown & Warehouse Inventory"
-        description="Physical stock verification, storage bay allocations, damage discrepancies and goods reservation"
       />
 
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4">

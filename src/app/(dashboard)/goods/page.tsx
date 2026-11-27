@@ -50,7 +50,7 @@ function EntryTypeBadge({ type }: { type: string | null | undefined }) {
   const t: EntryType = type === 'ara' ? 'ara' : 'sales'
   return (
     <span
-      className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
+      className={`px-2 py-0.5 rounded-full text-xs font-bold uppercase tracking-wider ${
         t === 'ara' ? 'bg-purple-100 text-purple-800' : 'bg-blue-100 text-blue-800'
       }`}
     >
@@ -235,7 +235,7 @@ export default function GoodsPage() {
         <div>
           <span className="font-bold text-navy-950 block">{row.original.party_name || '-'}</span>
           {row.original.entry_type === 'ara' && (
-            <span className="text-[11px] text-gray-500">Mobile: {row.original.contact_number || '-'}</span>
+            <span className="text-xs text-gray-500">Mobile: {row.original.contact_number || '-'}</span>
           )}
         </div>
       ),
@@ -325,8 +325,6 @@ export default function GoodsPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Goods & Invoices Register"
-        description="Record SALES (bulk orders for receiver companies) and ARA (exchange / return from individuals) goods entries"
         actions={
           <div className="flex items-center gap-2">
             <Button
@@ -422,7 +420,7 @@ export default function GoodsPage() {
                     }`}
                   >
                     <span className="block text-sm font-bold text-navy-950">{ENTRY_LABELS[t]}</span>
-                    <span className="block text-[11px] text-gray-500">
+                    <span className="block text-xs text-gray-500">
                       {t === 'sales' ? 'Bulk order — receiver company' : 'Exchange / return — individual person'}
                     </span>
                   </button>

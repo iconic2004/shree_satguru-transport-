@@ -201,17 +201,17 @@ export default function PaymentsPage() {
   const columns: ColumnDef<any>[] = [
     {
       accessorKey: 'client_name',
-      header: 'Date & Client',
+      header: 'Date & customer',
       cell: ({ row }) => (
         <div>
           <span className="font-bold text-navy-950 block">{row.original.client_name}</span>
-          <span className="text-[11px] text-gray-500">{formatDate(row.original.payment_date)}</span>
+          <span className="text-xs text-gray-500">{formatDate(row.original.payment_date)}</span>
         </div>
       ),
     },
     {
       accessorKey: 'amount',
-      header: 'Amount Collected',
+      header: 'Amount received',
       cell: ({ row }) => (
         <span className="text-xs font-bold text-emerald-700 block">
           {formatCurrency(row.original.amount)}
@@ -220,13 +220,13 @@ export default function PaymentsPage() {
     },
     {
       accessorKey: 'payment_method',
-      header: 'Mode & Bank Ref',
+      header: 'How paid',
       cell: ({ row }) => (
         <div>
           <span className="text-xs font-semibold text-gray-900 uppercase block">
             {row.original.payment_method}
           </span>
-          <span className="text-[11px] text-gray-500">
+          <span className="text-xs text-gray-500">
             {row.original.bank_name} • Ref: {row.original.reference_number}
           </span>
         </div>
@@ -234,7 +234,7 @@ export default function PaymentsPage() {
     },
     {
       accessorKey: 'allocated_invoice',
-      header: 'Allocated Invoice',
+      header: 'For bill',
       cell: ({ row }) => (
         <span className="text-xs font-semibold text-navy-800 bg-navy-50 px-2.5 py-0.5 rounded border border-navy-200">
           {row.original.allocated_invoice}
@@ -259,8 +259,6 @@ export default function PaymentsPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Customer Payments & Collections"
-        description="Record incoming client bank transfers, cheques and NEFT payments against an open invoice or as a direct receipt"
         actions={
           <Button
             size="sm"

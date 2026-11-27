@@ -110,7 +110,7 @@ function LoginForm() {
               <Label htmlFor="password" className="text-xs font-semibold text-gray-700">Password</Label>
               <a
                 href="/forgot-password"
-                className="text-[11px] text-orange-600 hover:text-orange-700 font-medium"
+                className="text-xs text-orange-600 hover:text-orange-700 font-medium"
               >
                 Forgot password?
               </a>

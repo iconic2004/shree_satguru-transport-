@@ -87,8 +87,20 @@ const nextConfig = {
   reactStrictMode: true,
   poweredByHeader: false,
   webpack: (config) => {
-    config.cache = false;
+    // The persistent build cache makes rebuilds much faster, so it is ON by default.
+    // It was once disabled because OneDrive locked the cache files; if the project
+    // is inside a OneDrive-synced folder again, set NEXT_DISABLE_WEBPACK_CACHE=1.
+    if (process.env.NEXT_DISABLE_WEBPACK_CACHE === '1') {
+      config.cache = false;
+    }
     return config;
+  },
+  // Turbopack (used by `npm run dev`) needs no custom settings; the webpack hook
+  // above only applies to webpack builds.
+  turbopack: {},
+  experimental: {
+    // Only bundle the icons / helpers each page actually imports.
+    optimizePackageImports: ['lucide-react', 'date-fns', 'recharts', '@tanstack/react-table'],
   },
   images: {
     // The app does not use next/image: switch the /_next/image optimizer off

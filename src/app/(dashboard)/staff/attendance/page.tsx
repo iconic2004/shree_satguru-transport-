@@ -174,8 +174,6 @@ export default function AttendancePage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Driver & Labour Attendance Register"
-        description="Fast daily muster roll for transport drivers, helpers and warehouse labour crews"
         actions={
           <div className="flex items-center gap-2">
             <div className="flex items-center gap-1.5 bg-white dark:bg-gray-950 border border-gray-200 px-2.5 py-1 rounded-md">
@@ -263,11 +261,11 @@ export default function AttendancePage() {
                   <TableCell>
                     <div>
                       <span className="font-bold text-navy-950 text-sm block">{staff.name}</span>
-                      <span className="text-[11px] font-semibold text-orange-600 uppercase">
+                      <span className="text-xs font-semibold text-orange-600 uppercase">
                         {staff.type.replace(/_/g, ' ')}
                       </span>
                       {!staff.recorded && (
-                        <span className="ml-2 text-[10px] font-semibold text-amber-700">• not saved</span>
+                        <span className="ml-2 text-xs font-semibold text-amber-700">• not saved</span>
                       )}
                     </div>
                   </TableCell>

@@ -82,8 +82,6 @@ export default function NotificationsPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Notifications & Operational Alerts"
-        description="Real-time alerts for incoming godown goods, trip dispatch events, failed stops and document renewal notices"
         actions={
           <Button
             variant="outline"
@@ -129,7 +127,7 @@ export default function NotificationsPage() {
             <div className="flex-1 min-w-0">
               <div className="flex items-center justify-between gap-2 mb-1">
                 <p className="text-xs font-bold text-navy-950">{item.title}</p>
-                <span className="text-[10px] text-gray-400 font-medium flex-shrink-0">{item.time}</span>
+                <span className="text-xs text-gray-400 font-medium flex-shrink-0">{item.time}</span>
               </div>
               <p className="text-xs text-gray-600 font-normal leading-relaxed">{item.message}</p>
             </div>

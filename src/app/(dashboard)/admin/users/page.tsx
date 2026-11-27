@@ -183,15 +183,15 @@ export default function UsersAdminPage() {
       cell: ({ row }) => (
         <div>
           <span className="font-bold text-navy-950 block">{row.original.full_name}</span>
-          <span className="text-[11px] text-gray-500">{row.original.email}</span>
+          <span className="text-xs text-gray-500">{row.original.email}</span>
         </div>
       ),
     },
     {
       accessorKey: 'role',
-      header: 'Assigned Role',
+      header: 'Role',
       cell: ({ row }) => (
-        <span className="px-2.5 py-1 rounded-full text-[11px] font-bold uppercase tracking-wider bg-navy-100 text-navy-900 border border-navy-200">
+        <span className="px-2.5 py-1 rounded-full text-xs font-bold uppercase tracking-wider bg-navy-100 text-navy-900 border border-navy-200">
           {ROLE_LABELS[row.original.role as UserRole]}
         </span>
       ),
@@ -227,10 +227,10 @@ export default function UsersAdminPage() {
     },
     {
       accessorKey: 'is_active',
-      header: 'Account Status',
+      header: 'Status',
       cell: ({ row }) => (
         <span
-          className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
+          className={`px-2 py-0.5 rounded-full text-xs font-bold uppercase tracking-wider ${
             row.original.is_active ? 'bg-emerald-100 text-emerald-800' : 'bg-rose-100 text-rose-800'
           }`}
         >
@@ -264,8 +264,6 @@ export default function UsersAdminPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="User Roles & Access Control (RBAC)"
-        description="Provision transport software users, assign granular roles and control module permissions"
         actions={
           <Button
             size="sm"

@@ -325,7 +325,7 @@ export default function DriversPage() {
       cell: ({ row }) => (
         <div>
           <span className="font-bold text-navy-950 block">{row.original.full_name}</span>
-          <span className="text-[11px] text-gray-500 flex items-center gap-1">
+          <span className="text-xs text-gray-500 flex items-center gap-1">
             <Phone className="w-3 h-3" /> {row.original.phone}
           </span>
         </div>
@@ -333,13 +333,13 @@ export default function DriversPage() {
     },
     {
       accessorKey: 'licence_number',
-      header: 'Licence No & Expiry',
+      header: 'Licence & expiry',
       cell: ({ row }) => (
         <div>
           <span className="font-mono text-xs font-semibold text-gray-900 block">
             {row.original.licence_number}
           </span>
-          <span className="text-[11px] text-gray-500">
+          <span className="text-xs text-gray-500">
             {row.original.licence_class} • Exp: {formatDate(row.original.licence_expiry)}
           </span>
         </div>
@@ -357,7 +357,7 @@ export default function DriversPage() {
     },
     {
       accessorKey: 'salary_type',
-      header: 'Payment Structure',
+      header: 'Pay',
       cell: ({ row }) => {
         const type = row.original.salary_type
         const amount =
@@ -369,7 +369,7 @@ export default function DriversPage() {
         return (
           <div>
             <span className="text-xs font-bold text-gray-900 block">{amount}</span>
-            <span className="text-[10px] text-gray-500 uppercase tracking-wider">{type}</span>
+            <span className="text-xs text-gray-500 uppercase tracking-wider">{type}</span>
           </div>
         )
       },
@@ -420,8 +420,6 @@ export default function DriversPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Driver Roster & Register"
-        description="Heavy & commercial drivers, licences, assigned vehicles, trip allowances and salary structures"
         actions={
           <Button
             size="sm"
@@ -589,7 +587,7 @@ export default function DriversPage() {
               )}
             </div>
             {editingId && (formData.employment_status === 'inactive' || formData.employment_status === 'terminated') && formData.assigned_vehicle && (
-              <p className="text-[11px] text-amber-700">The assigned truck will be released when this driver is saved as {EMPLOYMENT_STATUS_LABELS[formData.employment_status].toLowerCase()}.</p>
+              <p className="text-xs text-amber-700">The assigned truck will be released when this driver is saved as {EMPLOYMENT_STATUS_LABELS[formData.employment_status].toLowerCase()}.</p>
             )}
             <DialogFooter className="pt-2">
               <Button type="button" variant="outline" disabled={submitting} onClick={() => { setIsOpen(false); setEditingId(null) }}>

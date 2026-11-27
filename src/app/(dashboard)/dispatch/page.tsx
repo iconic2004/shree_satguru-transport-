@@ -260,13 +260,13 @@ export default function DispatchPage() {
       cell: ({ row }) => (
         <div>
           <span className="font-bold text-navy-950 block">{row.original.dispatch_number}</span>
-          <span className="text-[11px] text-gray-500">{formatDate(row.original.dispatch_date)}</span>
+          <span className="text-xs text-gray-500">{formatDate(row.original.dispatch_date)}</span>
         </div>
       ),
     },
     {
       accessorKey: 'vehicle_reg',
-      header: 'Assigned Truck & Driver',
+      header: 'Truck & driver',
       cell: ({ row }) => (
         <div>
           <span className="font-bold text-navy-900 block">{row.original.vehicle_reg}</span>
@@ -276,7 +276,7 @@ export default function DispatchPage() {
     },
     {
       accessorKey: 'capacity_utilization_pct',
-      header: 'Weight & Capacity Utilization',
+      header: 'Load (how full)',
       cell: ({ row }) => {
         const util = row.original.capacity_utilization_pct
         return (
@@ -299,13 +299,13 @@ export default function DispatchPage() {
     },
     {
       accessorKey: 'stops',
-      header: 'Route & Stops',
+      header: 'Stops',
       cell: ({ row }) => (
         <div>
           <span className="text-xs font-semibold text-gray-900 block">
             {row.original.stops_count} Delivery Stops
           </span>
-          <span className="text-[11px] text-gray-500 truncate block max-w-xs">
+          <span className="text-xs text-gray-500 truncate block max-w-xs">
             {row.original.stops.join(' → ')}
           </span>
         </div>
@@ -313,7 +313,7 @@ export default function DispatchPage() {
     },
     {
       accessorKey: 'status',
-      header: 'Dispatch Status',
+      header: 'Status',
       cell: ({ row }) => (
         <StatusBadge
           status={row.original.status}
@@ -366,8 +366,6 @@ export default function DispatchPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Truck-Wise Dispatch Planner"
-        description="Consolidate goods consignments into truck routes, assign drivers, verify cargo capacity and generate driver trip manifests"
         actions={
           <Button
             size="sm"
@@ -392,14 +390,14 @@ export default function DispatchPage() {
                 Unassigned Consignments Awaiting Vehicle Route ({unassignedGoods.length})
               </CardTitle>
             </div>
-            <span className="text-[11px] text-orange-800 font-medium">Ready in godown</span>
+            <span className="text-xs text-orange-800 font-medium">Ready in godown</span>
           </CardHeader>
           <CardContent className="px-4 pb-3 pt-0 flex gap-4 overflow-x-auto">
             {unassignedGoods.map((item, i) => (
               <div key={i} className="bg-white border border-orange-200 rounded-lg p-2.5 text-xs flex-shrink-0 w-72">
                 <span className="font-bold text-navy-950 block truncate">{item.party} • {item.invoice}</span>
                 <span className="text-gray-700 font-medium block truncate">{item.product}</span>
-                <div className="flex justify-between text-[11px] text-gray-500 mt-1">
+                <div className="flex justify-between text-xs text-gray-500 mt-1">
                   <span>{formatNumber(item.weight)} kg</span>
                   <span className="font-semibold text-navy-900">{item.dest}</span>
                 </div>
@@ -491,7 +489,7 @@ export default function DispatchPage() {
             </div>
             {previewUtil !== null && (
               <p
-                className={`text-[11px] font-semibold rounded border p-2 ${
+                className={`text-xs font-semibold rounded border p-2 ${
                   previewUtil > 100
                     ? 'bg-rose-50 text-rose-700 border-rose-200'
                     : previewUtil > 95
@@ -505,7 +503,7 @@ export default function DispatchPage() {
             <div className="space-y-1">
               <Label className="text-xs font-semibold">Consignments on this trip</Label>
               {unassignedGoods.length === 0 ? (
-                <p className="text-[11px] text-gray-500">No goods are available in the godown right now.</p>
+                <p className="text-xs text-gray-500">No goods are available in the godown right now.</p>
               ) : (
                 <div className="max-h-40 overflow-y-auto rounded border border-gray-200 divide-y divide-gray-100">
                   {unassignedGoods.map(g => (
@@ -523,7 +521,7 @@ export default function DispatchPage() {
                   ))}
                 </div>
               )}
-              <p className="text-[11px] text-gray-500">
+              <p className="text-xs text-gray-500">
                 Each selected consignment gets a delivery record (for POD) and its city is added as a stop if missing.
               </p>
             </div>

@@ -152,8 +152,6 @@ export default function SettingsPage() {
   return (
     <div className="space-y-6 max-w-4xl">
       <PageHeader
-        title="System & Profile Settings"
-        description="Configure organization details, operational parameters, database integration and account security"
       />
 
       {/* Organization Details */}

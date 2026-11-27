@@ -95,7 +95,7 @@ export function CompleteOperationDialog({
           <p className="text-xs text-gray-500">No consignment lines on this operation — it will simply be marked completed.</p>
         ) : (
           <div className="space-y-2">
-            <div className="grid grid-cols-[1fr_5rem_5rem] gap-2 text-[11px] font-semibold uppercase text-gray-500">
+            <div className="grid grid-cols-[1fr_5rem_5rem] gap-2 text-xs font-semibold uppercase text-gray-500">
               <span>Consignment (expected)</span><span>Counted</span><span>Damaged</span>
             </div>
             {operation?.items.map(item => (

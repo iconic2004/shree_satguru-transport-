@@ -150,7 +150,7 @@ export function Header({ onMenuClick }: { onMenuClick?: () => void }) {
                 <span className="text-xs font-semibold text-gray-900 dark:text-gray-100 leading-tight">
                   {profile?.full_name || user?.email || '…'}
                 </span>
-                <span className="text-[10px] text-orange-600 dark:text-orange-400 font-semibold leading-tight">
+                <span className="text-xs text-orange-600 dark:text-orange-400 font-semibold leading-tight">
                   {profile?.role ? ROLE_LABELS[profile.role] : '—'}
                 </span>
               </div>
@@ -162,7 +162,7 @@ export function Header({ onMenuClick }: { onMenuClick?: () => void }) {
               <div className="flex flex-col space-y-1">
                 <span className="text-sm font-semibold">{profile?.full_name || '—'}</span>
                 <span className="text-xs text-gray-500 font-normal">{user?.email || ''}</span>
-                <Badge variant="outline" className="w-fit mt-1 text-[10px] bg-navy-50 text-navy-800 border-navy-200">
+                <Badge variant="outline" className="w-fit mt-1 text-xs bg-navy-50 text-navy-800 border-navy-200">
                   {profile?.role ? ROLE_LABELS[profile.role] : '—'}
                 </Badge>
               </div>

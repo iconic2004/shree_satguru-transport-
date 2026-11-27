@@ -296,13 +296,13 @@ export default function VehiclesPage() {
   const columns: ColumnDef<any>[] = [
     {
       accessorKey: 'registration_number',
-      header: 'Registration No',
+      header: 'Truck number',
       cell: ({ row }) => (
         <div>
           <span className="font-bold text-navy-950 font-mono text-sm block">
             {row.original.registration_number}
           </span>
-          <span className="text-[11px] text-gray-500">{row.original.make_model}</span>
+          <span className="text-xs text-gray-500">{row.original.make_model}</span>
         </div>
       ),
     },
@@ -314,7 +314,7 @@ export default function VehiclesPage() {
           <span className="text-xs font-semibold uppercase tracking-wider text-gray-800 block">
             {row.original.vehicle_type}
           </span>
-          <span className="text-[11px] text-gray-500">
+          <span className="text-xs text-gray-500">
             Max: {formatNumber(row.original.cargo_capacity_kg)} kg
           </span>
         </div>
@@ -322,14 +322,14 @@ export default function VehiclesPage() {
     },
     {
       accessorKey: 'current_odometer',
-      header: 'Odometer & Fuel',
+      header: 'KM reading & fuel',
       cell: ({ row }) => (
         <div>
           <span className="text-xs font-semibold text-gray-900 flex items-center gap-1">
             <Gauge className="w-3 h-3 text-gray-400" />
             {formatNumber(row.original.current_odometer)} km
           </span>
-          <span className="text-[11px] text-gray-500 uppercase flex items-center gap-1 mt-0.5">
+          <span className="text-xs text-gray-500 uppercase flex items-center gap-1 mt-0.5">
             <Fuel className="w-3 h-3 text-orange-500" />
             {row.original.fuel_type}
           </span>
@@ -338,13 +338,13 @@ export default function VehiclesPage() {
     },
     {
       accessorKey: 'puc_expiry',
-      header: 'PUC / Fitness Expiry',
+      header: 'PUC / fitness due',
       cell: ({ row }) => (
         <div>
           <span className="text-xs text-gray-700 block">
             PUC: {formatDate(row.original.puc_expiry)}
           </span>
-          <span className="text-[11px] text-gray-500">
+          <span className="text-xs text-gray-500">
             Fit: {formatDate(row.original.fitness_expiry)}
           </span>
         </div>
@@ -393,8 +393,6 @@ export default function VehiclesPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Fleet & Vehicle Register"
-        description="Transport fleet records, cargo carrying capacities, fuel types, odometer tracking and certificate expiries"
         actions={
           <Button
             size="sm"
@@ -524,7 +522,7 @@ export default function VehiclesPage() {
                 {statusLocked ? (
                   <p className="text-sm font-semibold text-navy-950 py-1.5">
                     {STATUS_LABELS[formData.status] || formData.status}
-                    <span className="block text-[11px] font-normal text-gray-500">Set by the current trip / assignment.</span>
+                    <span className="block text-xs font-normal text-gray-500">Set by the current trip / assignment.</span>
                   </p>
                 ) : (
                   <Select

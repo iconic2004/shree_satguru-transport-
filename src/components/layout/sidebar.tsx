@@ -6,31 +6,8 @@ import { usePathname } from 'next/navigation'
 import { cn } from '@/lib/utils/cn'
 import { useUser } from '@/lib/hooks/use-user'
 import { hasPermission, type Permission } from '@/lib/constants/roles'
-import {
-  LayoutDashboard,
-  Package,
-  Warehouse,
-  Truck,
-  Users,
-  UserCog,
-  ClipboardList,
-  MapPin,
-  CreditCard,
-  DollarSign,
-  BarChart3,
-  Bell,
-  Settings,
-  ShieldCheck,
-  ChevronLeft,
-  ChevronRight,
-  X,
-  Fuel,
-  UserCheck,
-  Loader2,
-  CalendarDays,
-  Wallet,
-  FileText,
-} from 'lucide-react'
+import { NAV_SECTIONS, findNavItem } from '@/lib/navigation'
+import { ChevronLeft, ChevronRight, X, Truck } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   Tooltip,
@@ -38,130 +15,6 @@ import {
   TooltipProvider,
   TooltipTrigger,
 } from '@/components/ui/tooltip'
-
-interface NavItem {
-  label: string
-  href: string
-  icon: React.ElementType
-  permission?: Permission
-  children?: NavItem[]
-}
-
-const navigation: NavItem[] = [
-  {
-    label: 'Dashboard',
-    href: '/dashboard',
-    icon: LayoutDashboard,
-  },
-  {
-    label: 'Goods & Invoices',
-    href: '/goods',
-    icon: Package,
-    permission: 'VIEW_GOODS',
-  },
-  {
-    label: 'Warehouse',
-    href: '/warehouse',
-    icon: Warehouse,
-    permission: 'VIEW_GOODS',
-    children: [
-      { label: 'Receipts', href: '/warehouse', icon: ClipboardList },
-      { label: 'Inventory', href: '/warehouse#inventory', icon: Package },
-    ],
-  },
-  {
-    label: 'Loading / Unloading',
-    href: '/loading-unloading',
-    icon: Loader2,
-    permission: 'VIEW_LOADING',
-  },
-  {
-    label: 'Customers',
-    href: '/customers',
-    icon: Users,
-    permission: 'VIEW_CUSTOMERS',
-  },
-  {
-    label: 'Drivers',
-    href: '/drivers',
-    icon: UserCheck,
-    permission: 'VIEW_DRIVERS',
-  },
-  {
-    label: 'Vehicles',
-    href: '/vehicles',
-    icon: Truck,
-    permission: 'VIEW_VEHICLES',
-  },
-  {
-    label: 'Fuel & KM Log',
-    href: '/fuel-tracking',
-    icon: Fuel,
-    permission: 'VIEW_FUEL',
-  },
-  {
-    label: 'Staff & Labour',
-    href: '/staff',
-    icon: UserCog,
-    // No group permission: shown when the user can open at least one child.
-    children: [
-      { label: 'All Staff', href: '/staff', icon: Users, permission: 'VIEW_STAFF' },
-      { label: 'Attendance', href: '/staff/attendance', icon: CalendarDays, permission: 'VIEW_ATTENDANCE' },
-      { label: 'Advances', href: '/staff/advances', icon: Wallet, permission: 'VIEW_ADVANCES' },
-      { label: 'Payroll & Settlements', href: '/staff/payroll', icon: DollarSign, permission: 'VIEW_PAYROLL' },
-    ],
-  },
-  {
-    label: 'Dispatch Planning',
-    href: '/dispatch',
-    icon: MapPin,
-    permission: 'VIEW_DISPATCH',
-  },
-  {
-    label: 'Deliveries & POD',
-    href: '/deliveries',
-    icon: ClipboardList,
-    permission: 'VIEW_DELIVERY',
-  },
-  {
-    label: 'Payments',
-    href: '/payments',
-    icon: CreditCard,
-    permission: 'VIEW_PAYMENTS',
-  },
-  {
-    label: 'Expenses',
-    href: '/expenses',
-    icon: DollarSign,
-    permission: 'VIEW_EXPENSES',
-  },
-  {
-    label: 'Reports',
-    href: '/reports',
-    icon: BarChart3,
-    permission: 'VIEW_REPORTS',
-  },
-  {
-    label: 'Notifications',
-    href: '/notifications',
-    icon: Bell,
-  },
-  {
-    label: 'Settings',
-    href: '/settings',
-    icon: Settings,
-    permission: 'MANAGE_SETTINGS',
-  },
-  {
-    label: 'Admin',
-    href: '/admin/users',
-    icon: ShieldCheck,
-    children: [
-      { label: 'User Roles', href: '/admin/users', icon: Users, permission: 'VIEW_USERS' },
-      { label: 'Audit Logs', href: '/admin/audit-logs', icon: ClipboardList, permission: 'VIEW_AUDIT_LOGS' },
-    ],
-  },
-]
 
 interface SidebarProps {
   mobileOpen?: boolean
@@ -173,31 +26,20 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: SidebarProps) {
   // The icon-only mode is a desktop preference; the mobile drawer always
   // shows full labels (its collapse toggle is hidden on small screens).
   const collapsed = collapsedPref && !mobileOpen
-  const [expandedGroups, setExpandedGroups] = useState<string[]>(['Warehouse', 'Staff & Labour'])
   const pathname = usePathname()
   const { profile } = useUser()
-
-  const toggleGroup = (label: string) => {
-    setExpandedGroups(prev =>
-      prev.includes(label)
-        ? prev.filter(g => g !== label)
-        : [...prev, label]
-    )
-  }
+  const activeHref = findNavItem(pathname)?.item.href
 
   // Deny by default: until the profile has loaded only unrestricted items are shown.
   const allowed = (permission?: Permission) =>
     !permission || Boolean(profile?.role && profile.is_active && hasPermission(profile.role, permission))
 
-  const filteredNav = navigation
-    .filter(item => allowed(item.permission))
-    .map(item => (item.children ? { ...item, children: item.children.filter(c => allowed(c.permission)) } : item))
-    .filter(item => !item.children || item.children.length > 0)
-    // A group without its own permission links to its first visible child.
-    .map(item => (item.children && !item.permission ? { ...item, href: item.children[0].href } : item))
+  const sections = NAV_SECTIONS
+    .map(section => ({ ...section, items: section.items.filter(item => allowed(item.permission)) }))
+    .filter(section => section.items.length > 0)
 
   return (
-    <TooltipProvider delayDuration={0}>
+    <TooltipProvider delayDuration={200}>
       {mobileOpen && (
         <div
           className="fixed inset-0 z-30 bg-black/50 lg:hidden"
@@ -217,26 +59,17 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: SidebarProps) {
       >
         {/* Brand Header */}
         <div className="flex items-center justify-between h-16 px-4 border-b border-navy-800">
-          {!collapsed && (
-            <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded-lg bg-orange-500 flex items-center justify-center font-bold text-white shadow-md">
-                <Truck className="w-5 h-5 text-white" />
-              </div>
-              <div className="flex flex-col">
-                <span className="text-sm font-bold text-white tracking-wide">
-                  Shree Satguru
-                </span>
-                <span className="text-[11px] text-orange-400 font-semibold tracking-wider uppercase">
-                  Transport TMS
-                </span>
-              </div>
-            </div>
-          )}
-          {collapsed && (
-            <div className="w-9 h-9 rounded-lg bg-orange-500 flex items-center justify-center mx-auto shadow-md">
+          <Link href="/dashboard" onClick={onMobileClose} className={cn('flex items-center gap-3', collapsed && 'mx-auto')}>
+            <div className="w-9 h-9 rounded-lg bg-orange-500 flex items-center justify-center font-bold text-white shadow-md">
               <Truck className="w-5 h-5 text-white" />
             </div>
-          )}
+            {!collapsed && (
+              <div className="flex flex-col">
+                <span className="text-sm font-bold text-white tracking-wide">Shree Satguru</span>
+                <span className="text-xs text-orange-400 font-semibold">Transport</span>
+              </div>
+            )}
+          </Link>
           <button
             type="button"
             className="lg:hidden p-1.5 rounded-md text-gray-300 hover:bg-navy-800 hover:text-white"
@@ -247,105 +80,52 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: SidebarProps) {
           </button>
         </div>
 
-        {/* Navigation Links */}
-        <nav className="flex-1 overflow-y-auto py-4 px-2 space-y-1 scrollbar-thin">
-          {filteredNav.map((item) => {
-            const isActive =
-              pathname === item.href ||
-              (item.href !== '/dashboard' && pathname.startsWith(item.href)) ||
-              Boolean(item.children?.some(c => pathname === c.href.split('#')[0]))
-            const hasChildren = item.children && item.children.length > 0
-            const isExpanded = expandedGroups.includes(item.label)
-            const Icon = item.icon
-
-            if (collapsed) {
-              return (
-                <Tooltip key={item.href}>
-                  <TooltipTrigger asChild>
-                    <Link onClick={onMobileClose}
+        {/* Navigation, grouped into plain-language sections */}
+        <nav className="flex-1 overflow-y-auto py-3 px-2 scrollbar-thin">
+          {sections.map((section, sectionIndex) => (
+            <div key={section.title} className={cn(sectionIndex > 0 && 'mt-4')}>
+              {collapsed ? (
+                sectionIndex > 0 && <div className="mx-3 mb-2 border-t border-navy-800" aria-hidden="true" />
+              ) : (
+                <p className="px-3 pb-1.5 text-xs font-semibold text-gray-400">{section.title}</p>
+              )}
+              <ul className="space-y-0.5">
+                {section.items.map(item => {
+                  const isActive = item.href === activeHref
+                  const Icon = item.icon
+                  const link = (
+                    <Link
                       href={item.href}
+                      onClick={onMobileClose}
+                      aria-current={isActive ? 'page' : undefined}
                       className={cn(
-                        'flex items-center justify-center w-full h-10 rounded-md transition-colors',
+                        'flex items-center gap-3 rounded-md text-sm transition-colors',
+                        collapsed ? 'justify-center h-10' : 'px-3 py-2',
                         isActive
-                          ? 'bg-orange-500 text-white shadow-sm'
-                          : 'text-gray-300 hover:bg-navy-800 hover:text-white'
+                          ? 'bg-orange-500 text-white font-semibold shadow-sm'
+                          : 'text-gray-200 hover:bg-navy-800 hover:text-white'
                       )}
                     >
-                      <Icon className="w-5 h-5" />
+                      <Icon className="w-5 h-5 flex-shrink-0" aria-hidden="true" />
+                      {collapsed ? <span className="sr-only">{item.label}</span> : <span>{item.label}</span>}
                     </Link>
-                  </TooltipTrigger>
-                  <TooltipContent side="right">
-                    <p>{item.label}</p>
-                  </TooltipContent>
-                </Tooltip>
-              )
-            }
+                  )
 
-            return (
-              <div key={item.href}>
-                {hasChildren ? (
-                  <>
-                    <button
-                      type="button"
-                      aria-expanded={isExpanded}
-                      onClick={() => toggleGroup(item.label)}
-                      className={cn(
-                        'flex items-center w-full gap-3 px-3 py-2 rounded-md text-sm transition-colors',
-                        isActive
-                          ? 'bg-navy-800 text-white font-medium'
-                          : 'text-gray-300 hover:bg-navy-800/60 hover:text-white'
-                      )}
-                    >
-                      <Icon className="w-5 h-5 flex-shrink-0 text-gray-400" />
-                      <span className="flex-1 text-left">{item.label}</span>
-                      <ChevronRight
-                        className={cn(
-                          'w-4 h-4 transition-transform text-gray-400',
-                          isExpanded && 'rotate-90 text-white'
-                        )}
-                      />
-                    </button>
-                    {isExpanded && (
-                      <div className="ml-4 mt-1 space-y-1 border-l border-navy-800 pl-3">
-                        {item.children!.map((child) => {
-                          const childActive = pathname === child.href
-                          const ChildIcon = child.icon
-                          return (
-                            <Link onClick={onMobileClose}
-                              key={child.href}
-                              href={child.href}
-                              className={cn(
-                                'flex items-center gap-2.5 px-2.5 py-1.5 rounded-md text-xs transition-colors',
-                                childActive
-                                  ? 'bg-orange-500 text-white font-medium'
-                                  : 'text-gray-400 hover:bg-navy-800 hover:text-white'
-                              )}
-                            >
-                              <ChildIcon className="w-3.5 h-3.5" />
-                              <span>{child.label}</span>
-                            </Link>
-                          )
-                        })}
-                      </div>
-                    )}
-                  </>
-                ) : (
-                  <Link onClick={onMobileClose}
-                    href={item.href}
-                    className={cn(
-                      'flex items-center gap-3 px-3 py-2 rounded-md text-sm transition-colors',
-                      isActive
-                        ? 'bg-orange-500 text-white font-semibold shadow-sm'
-                        : 'text-gray-300 hover:bg-navy-800 hover:text-white'
-                    )}
-                  >
-                    <Icon className="w-5 h-5 flex-shrink-0" />
-                    <span>{item.label}</span>
-                  </Link>
-                )}
-              </div>
-            )
-          })}
+                  return (
+                    <li key={item.href}>
+                      <Tooltip>
+                        <TooltipTrigger asChild>{link}</TooltipTrigger>
+                        <TooltipContent side="right" className="max-w-xs">
+                          <p className="font-semibold">{item.label}</p>
+                          <p className="text-xs opacity-80">{item.description}</p>
+                        </TooltipContent>
+                      </Tooltip>
+                    </li>
+                  )
+                })}
+              </ul>
+            </div>
+          ))}
         </nav>
 
         {/* Collapse Toggle Footer (desktop only) */}
@@ -355,13 +135,14 @@ export function Sidebar({ mobileOpen = false, onMobileClose }: SidebarProps) {
             size="sm"
             className="w-full text-gray-300 hover:bg-navy-800 hover:text-white justify-center"
             onClick={() => setCollapsed(!collapsedPref)}
+            aria-label={collapsed ? 'Show menu labels' : 'Shrink menu to icons'}
           >
             {collapsed ? (
               <ChevronRight className="w-4 h-4" />
             ) : (
               <>
                 <ChevronLeft className="w-4 h-4 mr-2" />
-                <span>Collapse Sidebar</span>
+                <span>Shrink menu</span>
               </>
             )}
           </Button>

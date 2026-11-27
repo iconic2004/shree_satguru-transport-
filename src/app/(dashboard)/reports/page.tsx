@@ -122,8 +122,6 @@ export default function ReportsPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Operational & Financial Reports"
-        description="Audited ledger statements, vehicle profitability analysis, godown stock registers and staff wage exports"
         actions={
           <Button
             variant="outline"
@@ -156,7 +154,7 @@ export default function ReportsPage() {
                   <div key={item.key} className="p-4 flex items-center justify-between gap-4 hover:bg-slate-50 transition-colors">
                     <div className="space-y-0.5 min-w-0">
                       <p className="text-xs font-bold text-navy-900">{item.title}</p>
-                      <p className="text-[11px] text-gray-500 max-w-sm">{item.desc}</p>
+                      <p className="text-xs text-gray-500 max-w-sm">{item.desc}</p>
                     </div>
                     <Button
                       variant="outline"
